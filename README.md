@@ -743,9 +743,9 @@ Everything runs in the same container as always, started by `run-stream.sh`:
   same-named replacement to be routed to correctly. The name is carried to a
   subscriber in the record's `segmentation_upid_uri` field.
   `sgai/transport.mjs` holds the Node-specific relay connection workarounds
-  (no native WebTransport, self-signed cert, `Promise.withResolvers` and
-  `crypto` polyfills for the image's Node 18) shared by this script and the
-  debug subscriber below.
+  (no native WebTransport, self-signed cert, and `WebSocket` and
+  `Promise.withResolvers` polyfills for Node 20 on the host; the image runs
+  Node 24) shared by this script and the debug subscriber below.
 
 The four records emitted per ad break, in order: `Ad Start` (carries the
 per-break ad broadcast name), `Placement Opportunity Start`, `Ad End`,
