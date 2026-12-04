@@ -12,6 +12,9 @@ any breaking changes worth flagging for the next person to bump.
 ## Unreleased
 
 ### Added
+- The weekly upstream check (`.github/scripts/upstream-check.sh`) now also
+  reports new `@moq/watch` and `@moq/publish` releases. Dependabot skips
+  `@moq/*`, so before this nothing told you about them.
 - Live ingest: `stream.sh --live` needs no video file. The container waits
   for a push from OBS or ffmpeg on `rtmp://localhost:1935/live` (any stream
   key) or `srt://localhost:9000?streamid=live`, and publishes it to the relay

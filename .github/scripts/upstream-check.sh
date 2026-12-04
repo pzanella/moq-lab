@@ -39,6 +39,10 @@ check moq-cli "$(containerfile_arg MOQ_CLI_VERSION)" "$(latest_release moq-cli)"
 check @moq/net "$(package_version package.json @moq/net)" "$(npm view @moq/net version)" "package.json"
 check @moq/net "$(package_version dashboard/package.json @moq/net)" "$(npm view @moq/net version)" "dashboard/package.json"
 check @moq/msf "$(package_version package.json @moq/msf)" "$(npm view @moq/msf version)" "package.json"
+# The dashboard's player and webcam publisher. Each release asks for a minimum
+# @moq/net, so these usually move together with the @moq/net rows above.
+check @moq/watch "$(package_version dashboard/package.json @moq/watch)" "$(npm view @moq/watch version)" "dashboard/package.json"
+check @moq/publish "$(package_version dashboard/package.json @moq/publish)" "$(npm view @moq/publish version)" "dashboard/package.json"
 
 cat <<EOF
 This report is updated every week by \`.github/workflows/upstream-check.yml\`.
