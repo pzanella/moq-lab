@@ -17,8 +17,8 @@ importers:
         specifier: 0.3.1
         version: 0.3.1(patch_hash=c6e5aae05aec2824b65b0e4022bddc453440f1ff5d6f18925c5d4e13eaa26db3)
       '@moq/net':
-        specifier: 0.4.6
-        version: 0.4.6(@zod/mini@4.6.5(zod@4.6.7))(zod@4.6.7)
+        specifier: 0.4.8
+        version: 0.4.8(@zod/mini@4.6.5(zod@4.6.7))(zod@4.6.7)
       ws:
         specifier: ^8.23.1
         version: 8.23.1
@@ -44,8 +44,8 @@ packages:
   '@moq/msf@0.3.1':
     resolution: {integrity: sha512-ZM9aZEtK/3dudeM2t5N9lujIpqEeDDOi6uHQp63mYOsBLlEUFEKff6y6WLicJJxGT9BM3h0mxh1Sv9YBT6jceQ==}
 
-  '@moq/net@0.4.6':
-    resolution: {integrity: sha512-ePAkUexvNMvnTL/Er5ehZ76J43ZaURio4ixZXMVEP9WikqHg1UUYCkooXXCQyUSgKVwaXOrDXGsZ6EWK9TZ/Bw==}
+  '@moq/net@0.4.8':
+    resolution: {integrity: sha512-GkqOsEjwds0HoroxMXuyldgCWm1GzetNNNYzpkmkIqllzWSO+XXAPz6L8gJWcS+ee54IVrVIr+e4KAdHvGwPIQ==}
     peerDependencies:
       '@zod/mini': ^4.5.0
       zod: ^4.5.0
@@ -53,8 +53,8 @@ packages:
   '@moq/pattern@0.2.1':
     resolution: {integrity: sha512-NXlegs0abkYoIUkcxyJjnUHC1CGw8VkooAbuNKLK5AF0hCAyUWw1QNliHaLBty4K76qfrrvJK6cf7j31Z0KF0A==}
 
-  '@moq/qmux@0.3.3':
-    resolution: {integrity: sha512-Ez1GCVwpyNGB0eWvhKIXOjXrfRlMdmO0lpJ7gqInZFzsOsYTyML0WRgh24Itczp9Kev0CXsUA/K+XrGs1dRKUA==}
+  '@moq/qmux@0.3.6':
+    resolution: {integrity: sha512-Oy96M2RHN8F513YCOSkSU2K5DxgtAK++NQ48DzmMwXn7CpbEiznCQCfq7pqlRjHh3o5TsRd8WyaIYZlQcxFTZg==}
 
   '@moq/signals@0.2.6':
     resolution: {integrity: sha512-8L5y9cJSOVYGrHCZ20kcZsrmoxVXzl2dBQhsRj8H4zbbul70SmZcdeLG+O3JBP5W3tjo8EmLR+DOmh1/p7QQYw==}
@@ -115,7 +115,7 @@ snapshots:
 
   '@moq/msf@0.3.1(patch_hash=c6e5aae05aec2824b65b0e4022bddc453440f1ff5d6f18925c5d4e13eaa26db3)':
     dependencies:
-      '@moq/net': 0.4.6(@zod/mini@4.6.5(zod@4.6.7))(zod@4.6.7)
+      '@moq/net': 0.4.8(@zod/mini@4.6.5(zod@4.6.7))(zod@4.6.7)
       '@zod/mini': 4.6.5(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
@@ -123,10 +123,10 @@ snapshots:
       - react
       - solid-js
 
-  '@moq/net@0.4.6(@zod/mini@4.6.5(zod@4.6.7))(zod@4.6.7)':
+  '@moq/net@0.4.8(@zod/mini@4.6.5(zod@4.6.7))(zod@4.6.7)':
     dependencies:
       '@moq/pattern': 0.2.1
-      '@moq/qmux': 0.3.3
+      '@moq/qmux': 0.3.6
       '@moq/signals': 0.2.6
       '@zod/mini': 4.6.5(zod@4.6.7)
       async-mutex: 0.5.0
@@ -139,7 +139,7 @@ snapshots:
 
   '@moq/pattern@0.2.1': {}
 
-  '@moq/qmux@0.3.3':
+  '@moq/qmux@0.3.6':
     dependencies:
       '@moq/web-socket-stream': 0.1.1
 

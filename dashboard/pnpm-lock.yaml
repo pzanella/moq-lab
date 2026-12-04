@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@moq/net':
-        specifier: 0.4.6
-        version: 0.4.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
+        specifier: 0.4.8
+        version: 0.4.8(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
       '@moq/publish':
-        specifier: 0.5.3
-        version: 0.5.3(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
+        specifier: 0.5.6
+        version: 0.5.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
       '@moq/watch':
         specifier: 0.6.6
         version: 0.6.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
@@ -91,8 +91,8 @@ packages:
   '@moq/msf@0.3.1':
     resolution: {integrity: sha512-ZM9aZEtK/3dudeM2t5N9lujIpqEeDDOi6uHQp63mYOsBLlEUFEKff6y6WLicJJxGT9BM3h0mxh1Sv9YBT6jceQ==}
 
-  '@moq/net@0.4.6':
-    resolution: {integrity: sha512-ePAkUexvNMvnTL/Er5ehZ76J43ZaURio4ixZXMVEP9WikqHg1UUYCkooXXCQyUSgKVwaXOrDXGsZ6EWK9TZ/Bw==}
+  '@moq/net@0.4.8':
+    resolution: {integrity: sha512-GkqOsEjwds0HoroxMXuyldgCWm1GzetNNNYzpkmkIqllzWSO+XXAPz6L8gJWcS+ee54IVrVIr+e4KAdHvGwPIQ==}
     peerDependencies:
       '@zod/mini': ^4.5.0
       zod: ^4.5.0
@@ -100,11 +100,11 @@ packages:
   '@moq/pattern@0.2.1':
     resolution: {integrity: sha512-NXlegs0abkYoIUkcxyJjnUHC1CGw8VkooAbuNKLK5AF0hCAyUWw1QNliHaLBty4K76qfrrvJK6cf7j31Z0KF0A==}
 
-  '@moq/publish@0.5.3':
-    resolution: {integrity: sha512-lcpkq8izTK+e9rYvvtnFXkDiksnAUzhncZ5PzuP1N8vjHZVpV4E9AMHjnL100BFD8fGJox4sTSnjF8flh3IMrw==}
+  '@moq/publish@0.5.6':
+    resolution: {integrity: sha512-tTSfQcpfw6vUYYaUK7jWsQ/qHGv4p/PlYyyTRHYvlCeHhfeE3t5JwfrtcWtIAj+Qc7hcxXQSg8Oy1PPKDybvjw==}
 
-  '@moq/qmux@0.3.3':
-    resolution: {integrity: sha512-Ez1GCVwpyNGB0eWvhKIXOjXrfRlMdmO0lpJ7gqInZFzsOsYTyML0WRgh24Itczp9Kev0CXsUA/K+XrGs1dRKUA==}
+  '@moq/qmux@0.3.6':
+    resolution: {integrity: sha512-Oy96M2RHN8F513YCOSkSU2K5DxgtAK++NQ48DzmMwXn7CpbEiznCQCfq7pqlRjHh3o5TsRd8WyaIYZlQcxFTZg==}
 
   '@moq/signals@0.2.6':
     resolution: {integrity: sha512-8L5y9cJSOVYGrHCZ20kcZsrmoxVXzl2dBQhsRj8H4zbbul70SmZcdeLG+O3JBP5W3tjo8EmLR+DOmh1/p7QQYw==}
@@ -640,7 +640,7 @@ snapshots:
       '@libav.js/variant-opus-af': 6.10.9
       '@moq/json': 0.4.3(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
       '@moq/loc': 0.2.4(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
-      '@moq/net': 0.4.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
+      '@moq/net': 0.4.8(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
       '@moq/signals': 0.2.6(react@19.3.1)
       '@svta/cml-iso-bmff': 1.0.7(@svta/cml-utils@1.7.0)
       '@svta/cml-utils': 1.7.0
@@ -654,7 +654,7 @@ snapshots:
   '@moq/json@0.4.3(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)':
     dependencies:
       '@moq/flate': 0.1.3
-      '@moq/net': 0.4.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
+      '@moq/net': 0.4.8(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
       '@moq/signals': 0.2.6(react@19.3.1)
       '@zod/mini': 4.6.5(zod@4.6.5)
       zod: 4.6.5
@@ -665,7 +665,7 @@ snapshots:
 
   '@moq/loc@0.2.4(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)':
     dependencies:
-      '@moq/net': 0.4.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
+      '@moq/net': 0.4.8(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
     transitivePeerDependencies:
       - '@types/react'
       - '@zod/mini'
@@ -675,7 +675,7 @@ snapshots:
 
   '@moq/msf@0.3.1(react@19.3.1)':
     dependencies:
-      '@moq/net': 0.4.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
+      '@moq/net': 0.4.8(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
       '@zod/mini': 4.6.5(zod@4.6.5)
       zod: 4.6.5
     transitivePeerDependencies:
@@ -683,10 +683,10 @@ snapshots:
       - react
       - solid-js
 
-  '@moq/net@0.4.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)':
+  '@moq/net@0.4.8(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)':
     dependencies:
       '@moq/pattern': 0.2.1
-      '@moq/qmux': 0.3.3
+      '@moq/qmux': 0.3.6
       '@moq/signals': 0.2.6(react@19.3.1)
       '@zod/mini': 4.6.5(zod@4.6.5)
       async-mutex: 0.5.0
@@ -699,11 +699,11 @@ snapshots:
 
   '@moq/pattern@0.2.1': {}
 
-  '@moq/publish@0.5.3(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)':
+  '@moq/publish@0.5.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)':
     dependencies:
       '@moq/hang': 0.5.4(react@19.3.1)
       '@moq/json': 0.4.3(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
-      '@moq/net': 0.4.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
+      '@moq/net': 0.4.8(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
       '@moq/signals': 0.2.6(react@19.3.1)
       mediabunny: 1.66.5
     transitivePeerDependencies:
@@ -713,7 +713,7 @@ snapshots:
       - solid-js
       - zod
 
-  '@moq/qmux@0.3.3':
+  '@moq/qmux@0.3.6':
     dependencies:
       '@moq/web-socket-stream': 0.1.1
 
@@ -726,7 +726,7 @@ snapshots:
       '@moq/hang': 0.5.4(react@19.3.1)
       '@moq/json': 0.4.3(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
       '@moq/msf': 0.3.1(react@19.3.1)
-      '@moq/net': 0.4.6(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
+      '@moq/net': 0.4.8(@zod/mini@4.6.5(zod@4.6.5))(react@19.3.1)(zod@4.6.5)
       '@moq/signals': 0.2.6(react@19.3.1)
       media-captions: 0.0.18
     transitivePeerDependencies:

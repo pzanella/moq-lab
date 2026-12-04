@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { catalogFormat } from "../dashboard/src/lib/media-format.js";
 
-// Shaped like the catalog.json moq-cli 0.14.8 publishes (only the fields read here).
+// Shaped like the catalog.json moq-cli 0.14.20 publishes (only the fields read here).
 function catalog(videoContainer, audioContainer = videoContainer) {
     return {
         video: { renditions: { "0.m4s": { codec: "avc1.42c00c", container: videoContainer } } },
