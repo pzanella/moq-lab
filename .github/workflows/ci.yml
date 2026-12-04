@@ -276,6 +276,101 @@ jobs:
           "
           podman rm -f ci-base
 
+  # stream.sh --format: the base pipeline once per container moq-cli 0.14.8 can
+  # publish (cmaf, the default, and legacy), single stream and ABR ladder. Both
+  # catalogs must name the expected container: hang's catalog.json
+  # (container.kind) and MSF's catalog (packaging). --format loc must stop
+  # with a clear error before anything starts.
+  smoke-test-podman-formats:
+    needs: smoke-test-podman-build
+    runs-on: ubuntu-26.04
+    steps:
+      # For stream.sh, to check that --format loc is refused.
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-image
+          path: /tmp
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-assets
+          path: assets
+
+      - name: Load the sandbox image
+        run: gunzip -c /tmp/moq-lab-image.tar.gz | podman load
+
+      - name: Smoke test -- media formats
+        run: |
+          # Usage: check_format FORMAT ABR_LADDER BROADCAST. An empty FORMAT
+          # leaves MOQ_LAB_FORMAT unset, to check the default.
+          check_format() {
+            local format="$1" abr="$2" broadcast="$3" expected="${1:-cmaf}"
+            local env_args=()
+            [ -n "$format" ] && env_args=(-e "MOQ_LAB_FORMAT=$format")
+            podman run -d --name ci-format --init ${env_args[@]+"${env_args[@]}"} \
+              -v "$PWD/assets/ci-test.mp4:/media/input.mp4:ro" \
+              -p 15450:15450/udp -p 15450:15450/tcp \
+              moq-lab /media/input.mp4 "$broadcast" "$abr" 15450 false 30 false 6
+
+            ok=false
+            for _ in $(seq 1 60); do
+              if curl -sf "http://localhost:15450/fetch/$broadcast/catalog.json" -o /tmp/hang.json 2>/dev/null &&
+                 curl -sf "http://localhost:15450/fetch/$broadcast/catalog" -o /tmp/msf.json 2>/dev/null; then
+                ok=true; break
+              fi
+              sleep 1
+            done
+            if [ "$ok" != true ]; then
+              echo "no catalog for ${format:-default} ($broadcast)"; podman logs ci-format; exit 1
+            fi
+
+            renditions=1
+            [ "$abr" = true ] && renditions=5
+            EXPECTED="$expected" RENDITIONS="$renditions" node -e "
+              const fs = require('fs');
+              const hang = JSON.parse(fs.readFileSync('/tmp/hang.json'));
+              const msf = JSON.parse(fs.readFileSync('/tmp/msf.json'));
+              const want = process.env.EXPECTED;
+              const video = Object.values(hang.video?.renditions ?? {});
+              const all = [...video, ...Object.values(hang.audio?.renditions ?? {})];
+              if (video.length !== Number(process.env.RENDITIONS)) {
+                throw new Error('expected ' + process.env.RENDITIONS + ' video renditions: ' + JSON.stringify(hang));
+              }
+              const kinds = [...new Set(all.map((r) => r.container?.kind ?? 'legacy'))];
+              if (kinds.length !== 1 || kinds[0] !== want) {
+                throw new Error('catalog.json: expected container ' + want + ', got ' + kinds);
+              }
+              const media = msf.tracks.filter((t) => t.role === 'video' || t.role === 'audio');
+              const packaging = [...new Set(media.map((t) => t.packaging))];
+              if (packaging.length !== 1 || packaging[0] !== want) {
+                throw new Error('MSF catalog: expected packaging ' + want + ', got ' + packaging);
+              }
+              console.log('ok: ' + want + ', ' + all.length + ' media tracks');
+            "
+            podman rm -f ci-format
+          }
+
+          check_format "" false ci-test.hang
+          check_format cmaf true ci-test.multi.hang
+          check_format legacy false ci-test.hang
+          check_format legacy true ci-test.multi.hang
+
+      - name: Smoke test -- --format loc is refused
+        run: |
+          set +e
+          ./stream.sh ci-test --format loc > /tmp/loc.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/loc.log
+          [ "$status" -ne 0 ] || { echo "expected a non-zero exit"; exit 1; }
+          grep -q "can't publish LOC" /tmp/loc.log
+
   # Same base pipeline fed from a URL (stream.sh --source) instead of a mounted
   # file: a two-variant HLS ladder and a DASH manifest, served from the runner
   # itself, plus a URL that doesn't exist. --network host lets the container

@@ -57,6 +57,21 @@ if [ "$CLUSTER" = true ]; then
     CLUSTER_ARGS=(--cluster-edges "${EDGE_PORTS[0]}=127.0.0.1:9102,${EDGE_PORTS[1]}=127.0.0.1:9103")
 fi
 
+# Set by stream.sh --format: the hang container of the media tracks. moq-cli has
+# no flag for it: `moq import` picks the container from what it reads. fMP4 on
+# stdin gives "cmaf" (the default, and what this sandbox always published), and
+# MPEG-TS gives "legacy". It has no way to publish "loc" (only moq-dev's
+# GStreamer plugin can), so stream.sh refuses that one before we get here.
+FORMAT="${MOQ_LAB_FORMAT:-cmaf}"
+case "$FORMAT" in
+    cmaf|legacy) ;;
+    *) echo "Unknown media format '$FORMAT' (expected cmaf or legacy)." >&2; exit 1 ;;
+esac
+if [ "$FORMAT" != cmaf ] && { [ "$SSAI" = true ] || [ "$CSAI" = true ] || [ "$SGAI" = true ]; }; then
+    echo "--format $FORMAT only works with the base pipeline (no ad mode)." >&2
+    exit 1
+fi
+
 # Set by stream.sh --netem: shapes what the relay sends to its viewers with one of
 # lib/netem.mjs's profiles. Applied before the relay starts, so no viewer ever sees
 # the unshaped network, and before the dashboard server starts, which inherits
@@ -383,7 +398,7 @@ if [ "$SSAI" = true ] || [ "$SGAI" = true ]; then
     PREP_PID=$!
 fi
 
-echo "Starting relay on https://localhost:$PORT (broadcast=$BROADCAST, abr-ladder=$ABR_LADDER, ssai=$SSAI, sgai=$SGAI)" >&2
+echo "Starting relay on https://localhost:$PORT (broadcast=$BROADCAST, abr-ladder=$ABR_LADDER, format=$FORMAT, ssai=$SSAI, sgai=$SGAI)" >&2
 
 start_relays
 
@@ -432,26 +447,41 @@ publish_content() {
             -map "[v240]" -map "[v360]" -map "[v480]" -map "[v720]" -map "[v1080]" -map "0:$SOURCE_A"
             "${ABR_LADDER_ENCODE_ARGS[@]}"
         )
+    elif [ "$FORMAT" = legacy ]; then
+        # MPEG-TS wants AAC in ADTS framing, as HLS sources already send it, so
+        # FMP4_COPY_ARGS (aac_adtstoasc) is left out.
+        FFMPEG_ARGS=("${COPY_ARGS[@]}")
     else
         FFMPEG_ARGS=("${COPY_ARGS[@]}" "${FMP4_COPY_ARGS[@]}")
     fi
 
+    # The muxer and the matching `moq import` input for each --format.
+    #
+    # cmaf: -frag_duration 1000 (1 ms) gives one fragment per sample. moq-cli 0.11+
+    # refuses frag_every_frame: with audio and video it repeats a fragment's tfdt.
+    #
+    # legacy: -muxdelay 0 and -pes_payload_size 0 stop the MPEG-TS muxer from
+    # holding frames back, as in moq-dev's own `import ts` example.
+    local mux_args import_input
+    if [ "$FORMAT" = legacy ]; then
+        mux_args=(-f mpegts -muxdelay 0 -pes_payload_size 0 -)
+        import_input=ts
+    else
+        mux_args=(-f mp4 -movflags cmaf+separate_moof+delay_moov+skip_trailer -frag_duration 1000 -)
+        import_input=fmp4
+    fi
+
     # The dashboard's ingest tap is a pure pass-through; it only sits in the pipe when
     # the dashboard is on, so the default pipeline stays exactly ffmpeg | moq.
-    #
-    # -frag_duration 1000 (1 ms) gives one fragment per sample. moq-cli 0.11+ refuses
-    # frag_every_frame: with audio and video it repeats a fragment's tfdt.
     if [ -n "$DASHBOARD_PORT" ]; then
         ffmpeg -hide_banner "${FFMPEG_SOURCE_ARGS[@]}" -re "${SOURCE_OPTS[@]}" -i "$INPUT" \
-            "${FFMPEG_ARGS[@]}" \
-            -f mp4 -movflags cmaf+separate_moof+delay_moov+skip_trailer -frag_duration 1000 - |
-            node /usr/local/bin/dashboard/server/ingest-tap.mjs |
-            moq --connect "$RELAY_URL" --broadcast "$broadcast" import fmp4
+            "${FFMPEG_ARGS[@]}" "${mux_args[@]}" |
+            node /usr/local/bin/dashboard/server/ingest-tap.mjs "$import_input" |
+            moq --connect "$RELAY_URL" --broadcast "$broadcast" import "$import_input"
     else
         ffmpeg -hide_banner "${FFMPEG_SOURCE_ARGS[@]}" -re "${SOURCE_OPTS[@]}" -i "$INPUT" \
-            "${FFMPEG_ARGS[@]}" \
-            -f mp4 -movflags cmaf+separate_moof+delay_moov+skip_trailer -frag_duration 1000 - |
-            moq --connect "$RELAY_URL" --broadcast "$broadcast" import fmp4
+            "${FFMPEG_ARGS[@]}" "${mux_args[@]}" |
+            moq --connect "$RELAY_URL" --broadcast "$broadcast" import "$import_input"
     fi
 }
 

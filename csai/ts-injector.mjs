@@ -24,10 +24,10 @@ import { buildTimeSignalSection, buildProgramBlackoutOverrideSection, buildSplic
 import { buildUri } from "../lib/msf-uri.mjs";
 import { createLogger } from "../lib/log.mjs";
 import { createIngestClock } from "../lib/ingest-clock.mjs";
+import { extractVideoDecodeTime, payloadStart, TS_PACKET_SIZE } from "../lib/mpegts.mjs";
 
 const log = createLogger("CSAI");
 
-const TS_PACKET_SIZE = 188;
 const PAT_PID = 0;
 const SCTE35_STREAM_TYPE = 0x06;
 const SCTE35_PES_STREAM_ID = 0xfc; // reserved for splice_info_section per SCTE-35 sec. 9.7
@@ -176,44 +176,6 @@ function packetizePes({ pid, continuityCounter, pes }) {
     return packetizeSingle({ pid, continuityCounter, payload: pes, kind: "PES" });
 }
 
-// Offset of the payload within a TS packet, accounting for an optional
-// adaptation field (video packets carrying a PCR use one). Returns -1 for
-// adaptation-only packets (control byte 0x02), which carry no payload.
-function payloadStart(packet) {
-    const adaptationFieldControl = (packet[3] >> 4) & 0x03;
-    if (adaptationFieldControl === 0x01) return 4;
-    if (adaptationFieldControl === 0x03) return 5 + packet[4];
-    return -1;
-}
-
-// Reads a 33-bit PES timestamp (PTS or DTS) at `off`, per ISO/IEC 13818-1 sec. 2.4.3.6.
-function readTimestamp33(buf, off) {
-    const b0 = buf[off];
-    const b1 = buf[off + 1];
-    const b2 = buf[off + 2];
-    const b3 = buf[off + 3];
-    const b4 = buf[off + 4];
-    const hi = BigInt((b0 >> 1) & 0x07);
-    const mid = BigInt(((b1 << 8) | b2) >> 1);
-    const lo = BigInt(((b3 << 8) | b4) >> 1);
-    return (hi << 30n) | (mid << 15n) | lo;
-}
-
-// Extracts the video decode timestamp from a PES packet header, in seconds.
-// Prefers DTS (decode order, always monotonic -- what ssai/impression-tracker.mjs
-// gets for free from fMP4's tfdt) over PTS (presentation order, which B-frames can
-// make non-monotonic); DTS is only present when it differs from PTS, so falling
-// back to PTS for PTS-only headers is exact, not an approximation.
-function extractVideoDecodeTime(payload) {
-    if (payload.length < 14) return null;
-    if (payload[0] !== 0x00 || payload[1] !== 0x00 || payload[2] !== 0x01) return null; // not a PES start
-    const ptsDtsFlags = (payload[7] >> 6) & 0x03;
-    if (ptsDtsFlags === 0) return null; // no timestamp in this header
-    const hasDts = ptsDtsFlags === 0x03 && payload.length >= 19;
-    const ts90k = readTimestamp33(payload, hasDts ? 14 : 9);
-    return Number(ts90k) / 90000;
-}
-
 function buildScte35Pes(section) {
     const optionalHeader = Buffer.from([0x80, 0x00, 0x00]); // '10' + flags=0, PTS_DTS_flags=00, header_data_length=0
     const pesPacketLength = optionalHeader.length + section.length;
@@ -255,7 +217,7 @@ function augmentedPmtBytes(continuityCounter) {
 
 // Break Start / Break End / Program Blackout Override scheduling — driven by
 // the video elementary stream's own decode timestamps (see
-// extractVideoDecodeTime above), the same approach ssai/impression-tracker.mjs
+// extractVideoDecodeTime in lib/mpegts.mjs), the same approach ssai/impression-tracker.mjs
 // uses via tfdt. Accurate regardless of whether ffmpeg is keeping up with real
 // time.
 const CYCLE_SECS = AD_BREAK_EVERY + AD_BREAK_LENGTH;
