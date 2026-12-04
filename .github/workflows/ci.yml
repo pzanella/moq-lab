@@ -411,13 +411,6 @@ jobs:
           # satellite adds 300 ms to every packet the relay sends out, and nothing to the
           # dashboard's HTTP (its clock-offset measurement needs a symmetric path).
           slow() { curl -s -o /dev/null -w '%{time_total}' "$1" | LC_NUMERIC=C awk '{ exit !($1 >= 0.3) }'; }
-          # TEMP-DEBUG: where do host connections arrive in the container?
-          curl -sv -o /dev/null http://localhost:15449/announced 2>&1 | grep -i connected || true
-          python3 -c 'import socket,time
-          a=socket.create_connection(("::1",15449)); b=socket.create_connection(("127.0.0.1",15449)); time.sleep(3)' &
-          sleep 1
-          podman exec ci-netem sh -c 'ss -tn; tc -s qdisc show dev lo; tc -s qdisc show dev eth0; tc filter show dev lo; tc filter show dev eth0' || true
-          wait
           slow http://localhost:15449/announced || { echo "relay traffic is not delayed"; fail=1; }
           slow http://localhost:18080/api/time && { echo "dashboard traffic is delayed"; fail=1; }
 

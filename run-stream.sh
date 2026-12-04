@@ -32,10 +32,9 @@ JWT_QUERY=""
 if [ -n "${MOQ_LAB_AUTH_KEY:-}" ]; then
     JWT_QUERY="?jwt=${MOQ_LAB_JWT:?MOQ_LAB_JWT is required with MOQ_LAB_AUTH_KEY}"
 fi
-# Publishers inside the container use IPv4 (127.0.0.1), not "localhost" (::1).
-# Newer Podman (pasta) hands a viewer's connection from the host's ::1 to the
-# relay on the container's ::1, so ::1 on lo is viewer traffic only, and
-# lib/netem.mjs can shape it without touching the ingest.
+# Publishers inside the container use 127.0.0.1, not "localhost", so the ingest
+# always takes a loopback address that lib/netem.mjs never shapes (viewer traffic
+# arrives on an address of eth0, also over IPv6).
 RELAY_URL="http://127.0.0.1:${PORT}/${JWT_QUERY}"
 
 # Set by stream.sh --netem: shapes what the relay sends to its viewers with one of

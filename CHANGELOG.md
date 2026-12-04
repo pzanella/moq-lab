@@ -200,11 +200,12 @@ any breaking changes worth flagging for the next person to bump.
   over IPv6. The dashboard server listened on `0.0.0.0` only, so it reset
   these connections (`curl` exit code 56). It now listens on `::`, which
   also accepts IPv4. The same forwarder hands a viewer's connection from the
-  host's `::1` to the relay on the container's `::1`, so `lib/netem.mjs`
-  now also shapes IPv6 traffic from the relay port (on `eth0`, and to `::1`
-  on `lo`). To keep the ingest unshaped, the publishers inside the container
-  (`run-stream.sh`'s `RELAY_URL`, the SGAI ad publishes) now connect to
-  `127.0.0.1` instead of `localhost`. `lib/netem.mjs` also no longer accepts
+  host's `::1` to the relay on eth0's IPv6 link-local address, over `lo`, so
+  `lib/netem.mjs` now also shapes IPv6 traffic from the relay port (on
+  `eth0`, and on `lo` to every IPv6 address of `eth0`). The publishers
+  inside the container (`run-stream.sh`'s `RELAY_URL`, the SGAI ad
+  publishes) now connect to `127.0.0.1` instead of `localhost`, so the
+  ingest stays on a loopback address that is never shaped. `lib/netem.mjs` also no longer accepts
   a name like `constructor` as a profile.
 - `stream.sh`: the Podman machine check no longer pipes into `grep -q`.
   With `pipefail`, `grep -q` can exit before `podman machine list`, and the

@@ -258,7 +258,7 @@ function emitMediaTimelineEntry(entry) {
 // Launches a single playthrough of the ad, from its own frame 0, as a detached process inside
 // the sandbox container, publishing under this cycle's own unique broadcast name.
 // The ad publish reuses --url's publish token, if any. 127.0.0.1, not localhost:
-// see RELAY_URL in run-stream.sh (lib/netem.mjs shapes ::1 on lo as viewer traffic).
+// see RELAY_URL in run-stream.sh.
 const jwt = new URL(url).searchParams.get("jwt");
 const adRelayUrl = `http://127.0.0.1:${relayPort}/${jwt ? `?jwt=${jwt}` : ""}`;
 
