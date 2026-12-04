@@ -30,7 +30,7 @@ export function withForcedWebSocket(href, on) {
     return url.toString();
 }
 
-// @moq/net 0.4.6 can turn the WebSocket fallback off, but not WebTransport.
+// @moq/net 0.4.8 can turn the WebSocket fallback off, but not WebTransport.
 // It only dials WebTransport when the global WebTransport exists, so removing
 // it makes this page act like a browser without WebTransport: every session
 // (the player and the dashboard's own monitor) goes over WebSocket, with no

@@ -425,7 +425,7 @@ at a time:
 | RTMP | `rtmp://localhost:1935/live` (any stream key) | FLV, H.264 + AAC |
 | SRT | `srt://localhost:9000?streamid=live` (any stream id, but one is needed) | MPEG-TS, H.264 + AAC |
 
-No ffmpeg runs in the container for this. moq-cli 0.14.8 has its own RTMP and
+No ffmpeg runs in the container for this. moq-cli 0.14.20 has its own RTMP and
 SRT listeners ([RTMP](https://doc.moq.dev/bin/rtmp),
 [SRT](https://doc.moq.dev/bin/srt) in the moq docs), so the container runs:
 
@@ -491,7 +491,7 @@ are three containers:
 ./stream.sh bbb --format legacy --abr-ladder
 ```
 
-How it works with moq-cli 0.14.8:
+How it works with moq-cli 0.14.20:
 
 - `moq import` has **no flag** for the container. It picks it from its
   input: fMP4 into `moq import fmp4` gives `cmaf`, MPEG-TS into `moq import
@@ -551,7 +551,7 @@ curl -s http://localhost:4443/fetch/bbb.hang/catalog | jq '.tracks[].packaging'
 | `--live` | off | No file: wait for a push from OBS or ffmpeg over RTMP or SRT and publish it (see [Live ingest](#live-ingest---live)). Broadcast `live.hang` by default. Not with `--source`, `--abr-ladder`, or the ad modes |
 | `--rtmp-port N` | `1935` | With `--live`: host port for RTMP |
 | `--srt-port N` | `9000` | With `--live`: host port for SRT (UDP) |
-| `--format F` | `cmaf` | Container of the media tracks: `cmaf` or `legacy`. `loc` is refused (moq-cli 0.14.8 can't publish it). Base stream only, not with `--live` (see [Media formats](#media-formats---format)) |
+| `--format F` | `cmaf` | Container of the media tracks: `cmaf` or `legacy`. `loc` is refused (moq-cli 0.14.20 can't publish it). Base stream only, not with `--live` (see [Media formats](#media-formats---format)) |
 
 ### npm/pnpm shortcut
 
@@ -1189,7 +1189,7 @@ moq-relay serves it on its HTTP port (`[web.http]` in `run-stream.sh`'s
 relay config), which is the same port number as QUIC, so nothing extra is
 published.
 
-How `@moq/net` 0.4.6 picks one
+How `@moq/net` 0.4.8 picks one
 (`connection/connect.js` in the npm package; source: [`connect.ts`](https://github.com/moq-dev/moq/blob/main/js/net/src/connection/connect.ts)):
 
 1. If the browser has WebTransport, it starts a WebTransport session.
@@ -1205,7 +1205,7 @@ player's session; each one races by itself).
 **Force WebSocket** reloads the page with `?transport=websocket` (you can
 also type it in the URL). The page then removes `window.WebTransport` before
 anything connects, so it acts like a browser without WebTransport, and both
-sessions use WebSocket. `@moq/net` 0.4.6 can turn the WebSocket fallback off,
+sessions use WebSocket. `@moq/net` 0.4.8 can turn the WebSocket fallback off,
 but not WebTransport, so this is the way to force it. Click the button again
 to go back. With `--cluster` it works the same: every edge serves the
 WebSocket on its own port, and a failover to the other edge stays on
@@ -1289,8 +1289,8 @@ builds, which `stream.sh` does on every run.
 
 The dashboard has a **Go live from webcam** card in every mode. Click the
 button and allow the camera: the page publishes your camera to the relay with
-[`@moq/publish`](https://www.npmjs.com/package/@moq/publish) (0.5.3, the
-release that works with `@moq/net` 0.4.6) as its own broadcast,
+[`@moq/publish`](https://www.npmjs.com/package/@moq/publish) (0.5.6, the
+release that works with `@moq/net` 0.4.8) as its own broadcast,
 `<name>-webcam.hang`. Next to the camera preview, a `@moq/watch` player plays
 that broadcast back through the relay.
 
@@ -1590,8 +1590,8 @@ adds the SSAI/CSAI/SGAI ad-insertion handling around it.
 Versions are pinned deliberately, not left floating — both sides move fast
 enough (weekly-ish point releases, occasional breaking changes) that an
 unpinned binary download or `npm install` can silently pick up different
-behavior on a rebuild. Currently: `moq-cli`/`moq-relay` `0.14.8`/`0.17.8`
-([Containerfile](Containerfile)), `@moq/net` `0.4.6`/`@moq/msf` `0.3.1`
+behavior on a rebuild. Currently: `moq-cli`/`moq-relay` `0.14.20`/`0.17.19`
+([Containerfile](Containerfile)), `@moq/net` `0.4.8`/`@moq/msf` `0.3.1`
 ([package.json](package.json)). Bump the Rust and JS sides together and
 re-test rather than upgrading one at a time — see
 [CONTRIBUTING.md](CONTRIBUTING.md).

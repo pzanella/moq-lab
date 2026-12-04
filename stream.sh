@@ -59,7 +59,7 @@
 # --srt-port N         With --live: the host port for SRT (default: 9000).
 # --format F         The container of the media tracks: cmaf (default, fMP4 into
 #                      `moq import fmp4`) or legacy (MPEG-TS into `moq import ts`).
-#                      loc is refused: moq-cli 0.14.8 can't publish it. Base
+#                      loc is refused: moq-cli 0.14.20 can't publish it. Base
 #                      pipeline only (no ad mode, not with --live). See README.md
 #                      "Media formats".
 set -euo pipefail
@@ -139,12 +139,12 @@ if [ "$MODES_ON" -gt 1 ]; then
 fi
 
 # Each format maps to one `moq import` input in run-stream.sh. LOC is a real
-# hang container (and @moq/watch plays it), but moq-cli 0.14.8 has no input that
+# hang container (and @moq/watch plays it), but moq-cli 0.14.20 has no input that
 # produces it, so say that instead of quietly streaming something else.
 case "$FORMAT" in
     cmaf|legacy) ;;
     loc)
-        echo "--format loc: moq-cli 0.14.8 can't publish LOC. \`moq import\` picks the container from its input (fmp4 gives cmaf, ts gives legacy) and has no option for LOC; only moq-dev's GStreamer plugin writes it. @moq/watch 0.6 could play it. See README.md \"Media formats\"." >&2
+        echo "--format loc: moq-cli 0.14.20 can't publish LOC. \`moq import\` picks the container from its input (fmp4 gives cmaf, ts gives legacy) and has no option for LOC; only moq-dev's GStreamer plugin writes it. @moq/watch 0.6 could play it. See README.md \"Media formats\"." >&2
         exit 1
         ;;
     *)

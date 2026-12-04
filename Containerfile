@@ -1,8 +1,8 @@
 FROM debian:bookworm-slim AS builder
 
 ARG TARGETARCH
-ARG MOQ_CLI_VERSION=0.14.8
-ARG MOQ_RELAY_VERSION=0.17.8
+ARG MOQ_CLI_VERSION=0.14.20
+ARG MOQ_RELAY_VERSION=0.17.19
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl ca-certificates && \

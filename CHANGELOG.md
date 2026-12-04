@@ -170,6 +170,18 @@ any breaking changes worth flagging for the next person to bump.
   SCTE's member paywall. Tracked as a known gap (see GitHub issue).
 
 ### Changed
+- Updated `moq-relay` 0.17.8 → 0.17.19 and `moq-cli` 0.14.8 → 0.14.20
+  (`Containerfile`, and `MOQ_RELAY_VERSION` in `ci.yml`), `@moq/net`
+  0.4.6 → 0.4.8 (root and `dashboard/`), and `@moq/publish` 0.5.3 → 0.5.6.
+  `@moq/watch` (0.6.6) and `@moq/msf` (0.3.1) were already the newest.
+  No breaking changes: all of these releases are bug and security fixes
+  backported to the 0.17/0.14 release line. Nothing in `run-stream.sh`, the
+  relay config, the dashboard, `sgai/` or `lib/` had to change. Two things
+  to know: `@moq/publish` 0.5.6 has a new `groupDuration` option for audio
+  (several frames per group), but its default is 0, so the webcam card
+  still sends one audio frame per group as before. And
+  `patches/@moq__msf.patch` is still needed, because `@moq/msf` 0.3.1 has
+  no new release.
 - The container now runs Node 24 instead of Debian bookworm's `nodejs`
   package (Node 18, end of life). The `Containerfile` copies only the `node`
   binary from the `node:24-bookworm-slim` stage, so npm and corepack stay

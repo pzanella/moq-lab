@@ -6,7 +6,7 @@ on:
   pull_request:
 
 env:
-  MOQ_RELAY_VERSION: "0.17.8"
+  MOQ_RELAY_VERSION: "0.17.19"
 
 # A fixed runner image, not ubuntu-latest: a new Ubuntu release once broke CI
 # with no change in this repo. Move to a new image on purpose, in its own PR.
@@ -276,7 +276,7 @@ jobs:
           "
           podman rm -f ci-base
 
-  # stream.sh --format: the base pipeline once per container moq-cli 0.14.8 can
+  # stream.sh --format: the base pipeline once per container moq-cli 0.14.20 can
   # publish (cmaf, the default, and legacy), single stream and ABR ladder. Both
   # catalogs must name the expected container: hang's catalog.json
   # (container.kind) and MSF's catalog (packaging). --format loc must stop
