@@ -54,6 +54,13 @@ export function Network({ profiles }) {
                 </label>
                 <p className="font-mono text-xs break-all text-ink-3">{state?.shaping || "tc: no root qdisc"}</p>
                 {error && <p className="font-mono text-xs text-critical">{error}</p>}
+                {state?.profile === "udp-blocked" && (
+                    <p className="text-[11px] text-warning">
+                        QUIC packets from the relay are dropped, TCP is not. A session that is already open over
+                        WebTransport freezes until QUIC gives up (about 10 s), then reconnects over WebSocket. A new
+                        session gives QUIC 0.5 s, then WebSocket wins.
+                    </p>
+                )}
                 <p className="text-[11px] text-ink-3">
                     Only outgoing traffic is shaped, so the delay is one way: the RTT goes up by the delay, not
                     twice. The ingest pipeline inside the container is not affected.

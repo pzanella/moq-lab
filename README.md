@@ -427,7 +427,7 @@ edges here.
 | `--dashboard` | off | Serve the real-time monitoring web UI on `http://localhost:8080` |
 | `--dashboard-port N` | `8080` | Like `--dashboard`, on port `N` (must differ from `--port`) |
 | `--compare-hls` | off | With `--dashboard`: also serve the stream as HLS and play MoQ and HLS side by side (see [MoQ vs HLS](#moq-vs-hls---compare-hls)). Not with the ad modes |
-| `--netem PROFILE` | off | Shape the network between the relay and its viewers: `mobile`, `lossy`, `congested`, `satellite`, or `off` (see [Network lab](#network-lab---netem)) |
+| `--netem PROFILE` | off | Shape the network between the relay and its viewers: `mobile`, `lossy`, `congested`, `satellite`, `udp-blocked`, or `off` (see [Network lab](#network-lab---netem)) |
 | `--cluster` | off | Run an origin relay and two edge relays on `--port`+1 and `--port`+2, like a CDN (see [Relay cluster](#relay-cluster---cluster)). Not with `--netem` |
 
 ### npm/pnpm shortcut
@@ -964,6 +964,9 @@ token from `stream.sh` and uses it for you.
 
 ### What you see
 
+- **Header:** the connection state, a **Transport** badge (WebTransport
+  (QUIC) or WebSocket (TCP)), and a **Force WebSocket** button. See
+  [WebTransport or WebSocket](#webtransport-or-websocket).
 - **Player:** the stream, played with
   [`@moq/watch`](https://www.npmjs.com/package/@moq/watch). Audio starts
   muted (browsers block sound until you click); use **Unmute**. With
@@ -1051,6 +1054,45 @@ Some patterns are expected:
   up as a latency that keeps growing and a frame rate below the nominal one.
   The stream really is falling behind live; the dashboard just makes it
   visible.
+
+### WebTransport or WebSocket
+
+Not every viewer can use QUIC. Safari has no usable WebTransport, and some
+networks (offices, hotels, some mobile carriers) block UDP. For them,
+`@moq/net` has a fallback: the same MoQ session over a WebSocket, on TCP.
+moq-relay serves it on its HTTP port (`[web.http]` in `run-stream.sh`'s
+relay config), which is the same port number as QUIC, so nothing extra is
+published.
+
+How `@moq/net` 0.4.6 picks one
+(`connection/connect.js` in the npm package; source: [`connect.ts`](https://github.com/moq-dev/moq/blob/main/js/net/src/connection/connect.ts)):
+
+1. If the browser has WebTransport, it starts a WebTransport session.
+2. 500 ms later it also starts a WebSocket. Without WebTransport, it starts
+   the WebSocket at once.
+3. The first one to connect wins and the other is closed. If WebSocket won,
+   the page remembers it and gives QUIC no head start next time.
+
+The dashboard shows the result in two places: the **Transport** badge in the
+header (the dashboard's own session) and a badge in the **Player** card (the
+player's session; each one races by itself).
+
+**Force WebSocket** reloads the page with `?transport=websocket` (you can
+also type it in the URL). The page then removes `window.WebTransport` before
+anything connects, so it acts like a browser without WebTransport, and both
+sessions use WebSocket. `@moq/net` 0.4.6 can turn the WebSocket fallback off,
+but not WebTransport, so this is the way to force it. Click the button again
+to go back. With `--cluster` it works the same: every edge serves the
+WebSocket on its own port, and a failover to the other edge stays on
+WebSocket.
+
+To see the fallback happen on its own, block UDP with the
+[`udp-blocked` network profile](#network-lab---netem).
+
+Over WebSocket, everything goes over one TCP connection: a lost packet holds
+back all the data behind it (head-of-line blocking). On a clean local
+network you will not see a difference. With loss or delay, frames arrive in
+bursts. The packet loss stat shows "—", because only WebTransport reports it.
 
 ### How it fits together
 
@@ -1186,12 +1228,43 @@ happens to RTT, bitrate, jitter, frame rate, and latency.
 | `lossy` | — | 3% | — |
 | `congested` | 40 ms ± 10 ms | 1% | 3 Mbit/s |
 | `satellite` | 300 ms ± 20 ms | — | 10 Mbit/s |
+| `udp-blocked` | — | 100% of UDP (QUIC) only | — |
 | `off` | — | — | — |
 
 With `--dashboard`, the **Network lab** card switches between the profiles
 while the stream runs, so you can compare them on the same stream. The
 profiles are defined in `lib/netem.mjs`. The dashboard can only pick one of
 them by name.
+
+#### `udp-blocked`: the WebSocket fallback
+
+`udp-blocked` acts like a network that blocks UDP. It drops every UDP packet
+the relay sends from its port (QUIC, so WebTransport), and leaves TCP on the
+same port alone (the HTTP API and the WebSocket fallback). The tc filters
+are the same as for the other profiles, with one more match on the IP
+protocol (17, UDP).
+
+```bash
+./stream.sh bbb --dashboard --netem udp-blocked
+```
+
+What really happens (seen in Chrome):
+
+- A new session cannot finish its QUIC handshake, because the relay's
+  answers never arrive. After the 500 ms head start, the WebSocket connects
+  and wins. The **Transport** badge shows WebSocket (TCP).
+- A session that is already open over WebTransport, when you switch to
+  `udp-blocked` from the dashboard, does not move by itself. It freezes:
+  the picture stops and nothing errors. After about 10 seconds QUIC gives up
+  (idle timeout), the player and the dashboard reconnect, and they come back
+  over WebSocket. Reload the page if you do not want to wait.
+- Switching back to another profile does not move a WebSocket session back
+  to QUIC. Reload the page for that.
+
+CI starts the stream, switches to `udp-blocked`, and runs
+`lib/websocket-check.mjs`: it connects over WebSocket with `@moq/net` (Node
+has no WebTransport, so it is WebSocket only), and reads the catalog and one
+video frame.
 
 What is shaped:
 
@@ -1213,7 +1286,8 @@ Good to know:
   as on `eth0`.
 - With a high delay (for example `satellite`), the browser may connect over
   the WebSocket fallback (TCP) instead of WebTransport: the two race, and
-  the slower QUIC handshake can lose. The header shows which one is in use.
+  the slower QUIC handshake can lose. The **Transport** badge shows which
+  one is in use.
   Over TCP, frames then arrive in bursts, so the frame rate and the latency
   jump around, and some 1-second ticks show "—".
 - On Linux, the host kernel needs the `sch_netem`, `sch_prio`, and `cls_u32`

@@ -373,11 +373,24 @@ jobs:
   # the server serves the built UI, its config, and an event stream carrying
   # both container logs and ingest-clock samples.
   # stream.sh --netem: the relay's traffic to viewers is shaped, the dashboard's
-  # HTTP is not, and the dashboard can switch profiles at runtime.
+  # HTTP is not, and the dashboard can switch profiles at runtime. With
+  # udp-blocked, a viewer still gets the stream over the WebSocket fallback.
   smoke-test-podman-netem:
     needs: smoke-test-podman-build
     runs-on: ubuntu-26.04
     steps:
+      # For lib/websocket-check.mjs and its @moq/net.
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Install pnpm dependencies
+        run: |
+          corepack enable
+          pnpm install
+
       - uses: actions/download-artifact@v8
         with:
           name: moq-lab-image
@@ -431,6 +444,17 @@ jobs:
           [ "$(post off)" = 200 ] || { echo "switching to off failed"; fail=1; }
           slow http://localhost:15449/announced && { echo "relay traffic still delayed after off"; fail=1; }
           [ "$(post 'x; reboot')" = 400 ] || { echo "an unknown profile was not refused"; fail=1; }
+
+          # udp-blocked drops the relay's UDP (QUIC) and nothing else: the HTTP API and
+          # the WebSocket fallback on the same TCP port still work. u32 shows the
+          # protocol match as byte 9 of the IPv4 header = 17 (UDP).
+          [ "$(post udp-blocked)" = 200 ] || { echo "switching to udp-blocked failed"; fail=1; }
+          podman exec ci-netem tc filter show dev eth0 | grep -q "00110000/00ff0000 at 8" \
+            || { echo "udp-blocked has no UDP-only filter"; fail=1; }
+          curl -sf --max-time 5 -o /dev/null http://localhost:15449/announced \
+            || { echo "relay HTTP (TCP) is blocked by udp-blocked"; fail=1; }
+          node lib/websocket-check.mjs http://localhost:15449/ ci-test.hang \
+            || { echo "no stream over WebSocket with udp-blocked"; fail=1; }
 
           if [ "$fail" -ne 0 ]; then
             podman logs ci-netem

@@ -1,7 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
+import { forcesWebSocket, hideWebTransport } from "./lib/transport.js";
 import "./index.css";
+
+// Before the first render, so no MoQ session has started yet.
+if (forcesWebSocket(window.location.search)) hideWebTransport();
 
 createRoot(document.getElementById("root")).render(
     <StrictMode>

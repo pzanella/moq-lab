@@ -27,6 +27,18 @@ any breaking changes worth flagging for the next person to bump.
   and `/api/relay` gets a `nodes` list. New CI job
   `smoke-test-podman-cluster` and unit tests in `test/cluster.test.mjs`. See
   README, "Relay cluster".
+- WebSocket fallback: the dashboard header has a **Transport** badge
+  (WebTransport (QUIC) or WebSocket (TCP)), and the Player card shows the
+  player's own transport. **Force WebSocket** reloads the page with
+  `?transport=websocket`, which hides `window.WebTransport` so every session
+  uses WebSocket, as in Safari. (`@moq/net` 0.4.6 has no option to turn off
+  WebTransport.) New `--netem udp-blocked` profile: it drops only the relay's
+  UDP (QUIC) packets, so new sessions fall back to WebSocket over TCP; an
+  open WebTransport session freezes for about 10 s, then reconnects over
+  WebSocket. The CI job `smoke-test-podman-netem` checks that the stream
+  plays over WebSocket with `udp-blocked` on (`lib/websocket-check.mjs`).
+  Unit tests: `test/netem.test.mjs` (UDP-only filters) and
+  `test/transport.test.mjs` (transport label and URL switch).
 - Dashboard: a **Relay** card shows what moq-relay itself sees: connected
   sessions, subscribers, publishers, and egress/ingress in Mbps, with charts.
   The data comes from the relay's internal listener (`/sessions` and
