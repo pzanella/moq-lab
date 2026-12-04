@@ -160,7 +160,7 @@ export function Player({ config, relayUrl }) {
 // which closes its subscription: the UNSUBSCRIBE/RESUBSCRIBE of the SGAI spec. Changing
 // `name` on one element instead reuses its video pipeline, and the first frames of the
 // new broadcast then fail to decode (content and ad share the track name 0.m4s).
-function Watch({ url, name, muted, paused, onFirstFrame }) {
+export function Watch({ url, name, muted, paused, onFirstFrame }) {
     const ref = useRef(null);
     const onFirstFrameRef = useRef(onFirstFrame);
     onFirstFrameRef.current = onFirstFrame;

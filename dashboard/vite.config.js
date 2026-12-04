@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// `pnpm dev` serves the UI with hot reload and forwards /api to a dashboard
+// `pnpm dev` serves the UI with hot reload and forwards /api and /hls to a dashboard
 // server that's already running (./stream.sh <name> --dashboard), so you can
 // iterate on the UI against a live stream without rebuilding the image.
 export default defineConfig({
@@ -10,6 +10,7 @@ export default defineConfig({
     server: {
         proxy: {
             "/api": process.env.DASHBOARD_API ?? "http://localhost:8080",
+            "/hls": process.env.DASHBOARD_API ?? "http://localhost:8080",
         },
     },
     build: {

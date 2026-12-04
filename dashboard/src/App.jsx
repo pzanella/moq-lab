@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Card, Stat } from "./components/Card.jsx";
 import { LineChart } from "./components/LineChart.jsx";
 import { LogStream } from "./components/LogStream.jsx";
@@ -9,6 +9,9 @@ import { StatusBadge } from "./components/Status.jsx";
 import { fetchConfig, measureClockOffset, relayUrlFor, subscribeEvents } from "./lib/api.js";
 import { DASH, duration, fixed, grade, gradeFps, mbps, THRESHOLDS } from "./lib/format.js";
 import { StreamMonitor } from "./lib/monitor.js";
+
+// Loaded only with --compare-hls, so hls.js stays out of the main bundle.
+const CompareHls = lazy(() => import("./components/CompareHls.jsx").then((m) => ({ default: m.CompareHls })));
 
 const MAX_LOG_LINES = 2000;
 const CLOCK_RESYNC_MS = 30000;
@@ -37,8 +40,10 @@ export default function App() {
     const [eventsConnected, setEventsConnected] = useState(false);
     const [ingestSeen, setIngestSeen] = useState(false);
     const [clockOffset, setClockOffset] = useState(null);
+    const [startLagMs, setStartLagMs] = useState(null);
     const monitorRef = useRef(null);
     const pendingLines = useRef([]);
+    const latestIngest = useRef(null);
 
     useEffect(() => {
         fetchConfig().then(setConfig, (err) => setConfigError(err.message));
@@ -51,6 +56,10 @@ export default function App() {
             broadcast: config.broadcast,
             onSnapshot: setSnapshot,
         });
+        // The server sends the ingest clock once on connect and then only when it
+        // changes, and it soon stops changing. That first sample often arrives
+        // before the config, so hand it to the new monitor here.
+        if (latestIngest.current) monitor.setIngest(latestIngest.current);
         monitorRef.current = monitor;
         return () => monitor.close();
     }, [config]);
@@ -76,6 +85,8 @@ export default function App() {
             },
             onIngest: (sample) => {
                 setIngestSeen(true);
+                latestIngest.current = sample;
+                setStartLagMs(sample.startLagMs);
                 monitorRef.current?.setIngest(sample);
             },
         });
@@ -163,7 +174,22 @@ export default function App() {
                 </p>
             )}
 
-            {config && <Player config={config} relayUrl={relayUrlFor(config)} />}
+            {/* With --compare-hls the side-by-side view takes the player's place, so the
+                page doesn't play the MoQ stream twice. */}
+            {config?.hls ? (
+                <Suspense>
+                    <CompareHls
+                        broadcast={config.broadcast}
+                        relayUrl={relayUrlFor(config)}
+                        hlsUrl={config.hls}
+                        moqLatency={s.latency}
+                        clockOffset={clockOffset}
+                        startLagMs={startLagMs}
+                    />
+                </Suspense>
+            ) : (
+                config && <Player config={config} relayUrl={relayUrlFor(config)} />
+            )}
 
             {config?.netem && <Network profiles={config.netem} />}
 

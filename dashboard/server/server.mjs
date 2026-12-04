@@ -13,12 +13,14 @@
 //   GET /api/relay    the relay's own numbers (sessions, viewers, egress/ingress Mbps,
 //                     history), from its internal /metrics listener (relay.mjs)
 //   POST /api/relay/viewers  start or stop headless viewers until N run: {"count": N}
+//   GET /hls/...      the stream as HLS, forwarded to `moq export hls` (stream.sh --compare-hls)
 //
 // Usage: node server.mjs --port 8080 --relay-port 4443 --broadcast bbb.hang --mode base
 //                        --abr-ladder false --log-file /tmp/moq-lab.log --ingest-file /tmp/moq-lab-ingest.json
 //                        --relay-internal 127.0.0.1:9101
+//                        [--hls-port 4441]
 import { createReadStream, existsSync, openSync, readFileSync, readSync, statSync, closeSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "../../lib/cli.mjs";
@@ -32,6 +34,7 @@ const args = parseArgs(process.argv.slice(2));
 const PORT = Number(args.port ?? 8080);
 const LOG_FILE = args["log-file"];
 const INGEST_FILE = args["ingest-file"];
+const HLS_PORT = args["hls-port"] ? Number(args["hls-port"]) : null;
 const DIST = fileURLToPath(new URL(args.dist ?? "../dist/", import.meta.url));
 
 const CONFIG = {
@@ -51,6 +54,8 @@ const CONFIG = {
     netem: process.env.MOQ_LAB_NETEM
         ? Object.fromEntries(Object.entries(PROFILES).map(([name, p]) => [name, p.label]))
         : null,
+    // The HLS playlist for the "MoQ vs HLS" view, on this same origin.
+    hls: HLS_PORT ? `/hls/${args.broadcast}/master.m3u8` : null,
 };
 
 const relay = args["relay-internal"]
@@ -223,6 +228,24 @@ async function handleViewers(req, res) {
     sendJson(res, relay.snapshot());
 }
 
+// Forwards /hls/<path> to `moq export hls` on the container's loopback, so the
+// browser loads HLS from the same origin as the page (no CORS setup needed).
+function proxyHls(req, res) {
+    const path = req.url.slice("/hls".length);
+    const upstream = request({ host: "127.0.0.1", port: HLS_PORT, path, method: req.method }, (up) => {
+        res.writeHead(up.statusCode ?? 502, up.headers);
+        up.pipe(res);
+    });
+    upstream.on("error", (err) => {
+        if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
+        res.end(`HLS server: ${err.message}\n`);
+    });
+    // Stop the upstream request too when the browser goes away (hls.js aborts
+    // segment loads on a level switch or seek).
+    res.on("close", () => upstream.destroy());
+    upstream.end();
+}
+
 function serveStatic(req, res, pathname) {
     let decoded;
     try {
@@ -294,6 +317,8 @@ const server = createServer((req, res) => {
         req.on("close", () => clients.delete(res));
         return;
     }
+
+    if (HLS_PORT && pathname.startsWith("/hls/")) return proxyHls(req, res);
 
     if (pathname.startsWith("/api/")) {
         res.writeHead(404).end();
