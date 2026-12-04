@@ -12,6 +12,21 @@ any breaking changes worth flagging for the next person to bump.
 ## Unreleased
 
 ### Added
+- Relay cluster: `stream.sh --cluster` runs MoQ like a CDN. The container
+  starts an origin relay on `--port` (the publisher connects here) and two
+  edge relays on `--port`+1 and `--port`+2, linked with moq-relay 0.17.8's
+  `[cluster]` config (`connect = ["http://127.0.0.1:<port>/"]`). Viewers
+  connect to an edge, and each edge pulls a track from the origin once. Each
+  relay has its own internal listener (`9101`, `9102`, `9103`). Works with
+  `--auth` (the edges dial with the publish token); refused with `--netem`.
+  The ad modes start the edges too, but CI only tests the base stream. With `--dashboard`, the player plays from an edge,
+  and the Relay card becomes **Relay cluster**: a topology line, one row per
+  relay, origin and edge egress charts, and **Stop edge N** / **Start edge
+  N** buttons. When an edge stops, its headless viewers and the page's player
+  move to the other edge (failover). New endpoint `POST /api/relay/edge`,
+  and `/api/relay` gets a `nodes` list. New CI job
+  `smoke-test-podman-cluster` and unit tests in `test/cluster.test.mjs`. See
+  README, "Relay cluster".
 - Dashboard: a **Relay** card shows what moq-relay itself sees: connected
   sessions, subscribers, publishers, and egress/ingress in Mbps, with charts.
   The data comes from the relay's internal listener (`/sessions` and

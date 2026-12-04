@@ -44,6 +44,19 @@ RELAY_URL="http://127.0.0.1:${PORT}/${JWT_QUERY}"
 # server) can reach it; stream.sh never publishes this port.
 RELAY_INTERNAL="127.0.0.1:9101"
 
+# Set by stream.sh --cluster: the relay above becomes the origin (the publishers
+# connect to it), and two edge relays join it with moq-relay's [cluster] config,
+# like the edge servers of a CDN. Viewers connect to an edge; an edge pulls each
+# track from the origin once, however many viewers it has. All three run in this
+# container: edge N listens on PORT+N, with its own internal listener on 9101+N.
+CLUSTER="${MOQ_LAB_CLUSTER:-false}"
+EDGE_PORTS=()
+CLUSTER_ARGS=()
+if [ "$CLUSTER" = true ]; then
+    EDGE_PORTS=("$((PORT + 1))" "$((PORT + 2))")
+    CLUSTER_ARGS=(--cluster-edges "${EDGE_PORTS[0]}=127.0.0.1:9102,${EDGE_PORTS[1]}=127.0.0.1:9103")
+fi
+
 # Set by stream.sh --netem: shapes what the relay sends to its viewers with one of
 # lib/netem.mjs's profiles. Applied before the relay starts, so no viewer ever sees
 # the unshaped network, and before the dashboard server starts, which inherits
@@ -84,7 +97,7 @@ if [ -n "$DASHBOARD_PORT" ]; then
     node /usr/local/bin/dashboard/server/server.mjs \
         --port "$DASHBOARD_PORT" --relay-port "$PORT" --broadcast "$BROADCAST" \
         --mode "$DASHBOARD_MODE" --abr-ladder "$ABR_LADDER" \
-        --relay-internal "$RELAY_INTERNAL" \
+        --relay-internal "$RELAY_INTERNAL" ${CLUSTER_ARGS[@]+"${CLUSTER_ARGS[@]}"} \
         --log-file "$DASHBOARD_LOG" --ingest-file "$MOQ_LAB_INGEST_CLOCK" \
         ${HLS_ARGS[@]+"${HLS_ARGS[@]}"} &
 fi
@@ -177,6 +190,53 @@ enabled = true
 EOF
 }
 
+# Usage: run_edge N PORT. Keeps edge relay N running until the container stops.
+# The dashboard's "Stop edge" button creates /tmp/moq-lab-edgeN.stopped and kills
+# the PID in /tmp/moq-lab-edgeN.pid (dashboard/server/relay.mjs uses the same
+# names); this loop then waits until the file is gone ("Start edge"). An edge
+# that crashes also comes back by itself, as a real CDN server would.
+run_edge() {
+    local n="$1" port="$2" config="/tmp/relay-edge$1.toml" pid
+    # The origin's config (same auth, same stats) on the edge's own ports, plus
+    # [cluster]: the edge dials the origin and keeps that link open, and redials
+    # when it drops. http:// works like it does for `moq --connect`: the edge
+    # reads the origin's self-signed certificate fingerprint from
+    # /certificate.sha256 and pins it. With --auth, the publish token (publish and
+    # subscribe on every path) lets the edge in.
+    sed -e "s/\[::\]:${PORT}\"/[::]:${port}\"/" -e "s/${RELAY_INTERNAL}/127.0.0.1:$((9101 + n))/" \
+        /tmp/relay.toml > "$config"
+    printf '\n[cluster]\nconnect = ["http://127.0.0.1:%s/%s"]\n' "$PORT" "$JWT_QUERY" >> "$config"
+    while true; do
+        if [ -f "/tmp/moq-lab-edge${n}.stopped" ]; then
+            sleep 0.5
+            continue
+        fi
+        echo "Cluster: edge ${n} on port ${port}, pulling from the origin on port ${PORT}." >&2
+        # On SIGTERM a relay sends every session a GOAWAY and waits for them to
+        # leave. 2s instead of the default 10s keeps "Stop edge" quick.
+        moq-relay --drain-timeout 2s "$config" &
+        pid=$!
+        echo "$pid" > "/tmp/moq-lab-edge${n}.pid"
+        wait "$pid" || true
+        echo "Cluster: edge ${n} stopped." >&2
+        sleep 0.5
+    done
+}
+
+# Starts the relay (the origin, with --cluster) and the edges. Sets RELAY_PID and
+# EDGE_PIDS for the cleanup traps.
+EDGE_PIDS=()
+start_relays() {
+    write_relay_config
+    moq-relay /tmp/relay.toml &
+    RELAY_PID=$!
+    local i
+    for i in "${!EDGE_PORTS[@]}"; do
+        run_edge "$((i + 1))" "${EDGE_PORTS[$i]}" &
+        EDGE_PIDS+=($!)
+    done
+}
+
 # Shared 5-rendition x264 ladder (240p/360p/480p/720p/1080p): reused as-is by
 # the base pipeline, CSAI, and SSAI. Only the -map/-force_key_frames around it
 # differ per mode, so those are added at each call site.
@@ -200,14 +260,12 @@ ABR_LADDER_ENCODE_ARGS=(
 if [ "$CSAI" = true ]; then
     echo "Starting relay on https://localhost:$PORT (broadcast=$BROADCAST, abr-ladder=$ABR_LADDER, csai=true, ad-break-every=$AD_BREAK_EVERY, ad-break-length=$AD_BREAK_LENGTH, blackout-at=${BLACKOUT_AT:-off})" >&2
 
-    write_relay_config
-    moq-relay /tmp/relay.toml &
-    RELAY_PID=$!
+    start_relays
 
     # Registered via trap below and used before this block's own `exit 0`;
     # ShellCheck's reachability check doesn't see it.
     # shellcheck disable=SC2329
-    csai_cleanup() { kill "$RELAY_PID" 2>/dev/null || true; }
+    csai_cleanup() { kill "$RELAY_PID" ${EDGE_PIDS[@]+"${EDGE_PIDS[@]}"} 2>/dev/null || true; }
     trap csai_cleanup EXIT
     trap 'csai_cleanup; exit 0' INT TERM
 
@@ -279,12 +337,10 @@ fi
 
 echo "Starting relay on https://localhost:$PORT (broadcast=$BROADCAST, abr-ladder=$ABR_LADDER, ssai=$SSAI, sgai=$SGAI)" >&2
 
-write_relay_config
-moq-relay /tmp/relay.toml &
-RELAY_PID=$!
+start_relays
 
 cleanup() {
-    kill "$RELAY_PID" 2>/dev/null || true
+    kill "$RELAY_PID" ${EDGE_PIDS[@]+"${EDGE_PIDS[@]}"} 2>/dev/null || true
     [ -n "$PREP_PID" ] && kill "$PREP_PID" 2>/dev/null || true
     [ -n "$SGAI_PID" ] && kill "$SGAI_PID" 2>/dev/null || true
 }

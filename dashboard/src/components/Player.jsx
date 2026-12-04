@@ -103,8 +103,10 @@ export function Player({ config, relayUrl }) {
         >
             <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <div className="relative overflow-hidden rounded-lg border border-line bg-black">
+                    {/* A new relay URL (another edge, with --cluster) also gets a fresh
+                        element, so the old session closes cleanly. */}
                     <Watch
-                        key={view.seq}
+                        key={`${view.seq}-${relayUrl}`}
                         url={relayUrl}
                         name={view.broadcast}
                         muted={muted}

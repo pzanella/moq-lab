@@ -521,6 +521,91 @@ jobs:
           wait_relay 'r.viewers === 0 && r.subscribers === 0'
           podman rm -f ci-dashboard
 
+  # stream.sh --cluster: an origin relay and two edge relays, linked with
+  # moq-relay's [cluster] config. The broadcast must be reachable through each
+  # edge, headless viewers spread over the edges, and stopping edge 1 must move
+  # its viewers to edge 2 (failover) until it starts again.
+  smoke-test-podman-cluster:
+    needs: smoke-test-podman-build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-image
+          path: /tmp
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-assets
+          path: assets
+
+      - name: Load the sandbox image
+        run: gunzip -c /tmp/moq-lab-image.tar.gz | podman load
+
+      - name: Smoke test -- relay cluster
+        run: |
+          podman run -d --name ci-cluster --init \
+            -e MOQ_LAB_CLUSTER=true -e MOQ_LAB_DASHBOARD_PORT=18080 -p 18080:18080/tcp \
+            -v "$PWD/assets/ci-test.mp4:/media/input.mp4:ro" \
+            -p 15443:15443/udp -p 15443:15443/tcp \
+            -p 15444:15444/udp -p 15444:15444/tcp \
+            -p 15445:15445/udp -p 15445:15445/tcp \
+            moq-lab /media/input.mp4 ci-test.hang false 15443 false 30 false 6
+
+          # The broadcast must be reachable through each edge, not only on the
+          # origin: an edge learns the announcement over its cluster link, and
+          # pulls the catalog from the origin when someone asks for it.
+          reachable() {
+            curl -sf -m 5 "http://localhost:$1/announced" 2>/dev/null | grep -q "ci-test.hang" &&
+              curl -sf -m 5 "http://localhost:$1/fetch/ci-test.hang/catalog.json" 2>/dev/null | grep -q '"video"'
+          }
+          wait_reachable() {
+            for _ in $(seq 1 30); do reachable "$1" && return 0; sleep 1; done
+            echo "ci-test.hang not reachable through port $1"; podman logs ci-cluster; exit 1
+          }
+          for port in 15443 15444 15445; do wait_reachable "$port"; done
+
+          relay() { curl -sf http://localhost:18080/api/relay | node -e "
+            const r = JSON.parse(require('fs').readFileSync(0));
+            const [o, e1, e2] = r.nodes ?? [];
+            process.exit(($1) ? 0 : 1);
+          "; }
+          wait_relay() {
+            for _ in $(seq 1 30); do relay "$1" && return 0; sleep 1; done
+            echo "/api/relay never matched: $1"; curl -s http://localhost:18080/api/relay; echo; podman logs ci-cluster; exit 1
+          }
+          post() { curl -sf -X POST -H 'content-type: application/json' -d "$2" "http://localhost:18080/api/relay/$1" > /dev/null; }
+
+          curl -sf http://localhost:18080/api/config | grep -q '"cluster":{"edges":\[{"id":1,"port":15444},{"id":2,"port":15445}\]}' ||
+            { echo "no cluster in /api/config"; curl -s http://localhost:18080/api/config; exit 1; }
+          wait_relay 'r.nodes?.length === 3 && o.up && e1.up && e2.up && o.publishers === 1'
+
+          # Two headless viewers per edge. The origin sends one copy per edge (so
+          # about 2x what it takes in), and each edge one copy per viewer.
+          post viewers '{"count": 4}'
+          wait_relay 'e1.subscribers === 2 && e2.subscribers === 2 && o.egress > 1.5 * o.ingress && e1.egress > 1.5 * e1.ingress'
+
+          # Failover: stop edge 1. It must really go away, and its viewers move to edge 2.
+          post edge '{"edge": 1, "running": false}'
+          wait_relay 'e1.stopped && !e1.up && e2.subscribers === 4'
+          if curl -sf -m 2 http://localhost:15444/announced > /dev/null 2>&1; then
+            echo "edge 1 still answers after Stop edge"; exit 1
+          fi
+          reachable 15445 || { echo "edge 2 lost the broadcast while edge 1 was down"; exit 1; }
+
+          # Start it again: it joins the origin and serves the broadcast again.
+          post edge '{"edge": 1, "running": true}'
+          wait_reachable 15444
+          wait_relay '!e1.stopped && e1.up'
+
+          post viewers '{"count": 0}'
+          wait_relay 'r.viewers === 0 && e1.subscribers === 0 && e2.subscribers === 0'
+          podman rm -f ci-cluster
+
   # stream.sh --dashboard --compare-hls: `moq export hls` serves the same broadcast
   # as HLS, and the dashboard server forwards it under /hls/. The playlist must be
   # served and keep getting new segments.

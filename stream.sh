@@ -3,6 +3,7 @@
 #                   [--csai-mode] [--ad-break-length N]
 #                   [--sgai-mode] [--auth] [--auth-key FILE]
 #                   [--dashboard] [--dashboard-port N] [--compare-hls] [--netem PROFILE]
+#                   [--cluster]
 #
 # --source URL         Stream from an http(s) URL -- an MP4 file, an HLS playlist
 #                      (.m3u8), or a DASH manifest (.mpd), on demand or live --
@@ -43,6 +44,11 @@
 #                      lossy, congested, satellite, or off (see lib/netem.mjs). With
 #                      --dashboard, you can switch profiles there while the stream runs.
 #                      See README.md "Network lab".
+# --cluster          Run the relay as a small CDN: an origin relay (the publisher
+#                      connects to it) and two edge relays on --port+1 and --port+2,
+#                      linked with moq-relay's [cluster] config. Viewers connect to
+#                      an edge. With --dashboard, you can stop and start an edge to
+#                      see failover. Not with --netem. See README.md "Relay cluster".
 set -euo pipefail
 
 # Yellow only when stderr is an actual terminal -- keeps piped/redirected output
@@ -75,6 +81,7 @@ DASHBOARD=false
 DASHBOARD_PORT=8080
 COMPARE_HLS=false
 NETEM=""
+CLUSTER=false
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -95,6 +102,7 @@ while [ $# -gt 0 ]; do
         --compare-hls) COMPARE_HLS=true; shift ;;
         --source) SOURCE="$2"; shift 2 ;;
         --netem) NETEM="$2"; shift 2 ;;
+        --cluster) CLUSTER=true; shift ;;
         *) NAME="$1"; NAME_SET=true; shift ;;
     esac
 done
@@ -173,6 +181,20 @@ fi
 if [ "$DASHBOARD" = true ] && [ "$DASHBOARD_PORT" = "$PORT" ]; then
     echo "--dashboard-port must differ from --port ($PORT): the relay already serves its HTTP API there." >&2
     exit 1
+fi
+
+# The edges listen on PORT+1 and PORT+2 (run-stream.sh does the same sum).
+# --netem is refused: it shapes the traffic of one relay port, and with
+# --cluster the viewers are on the edges.
+if [ "$CLUSTER" = true ]; then
+    if [ -n "$NETEM" ]; then
+        echo "--cluster can't be combined with --netem: the network lab shapes one relay port, and with --cluster the viewers are on the edge ports." >&2
+        exit 1
+    fi
+    if [ "$DASHBOARD" = true ] && { [ "$DASHBOARD_PORT" = "$((PORT + 1))" ] || [ "$DASHBOARD_PORT" = "$((PORT + 2))" ]; }; then
+        echo "--dashboard-port must differ from --port+1 and --port+2 ($((PORT + 1)), $((PORT + 2))): the edge relays listen there with --cluster." >&2
+        exit 1
+    fi
 fi
 
 # This whole project is self-contained -- MOQ_DIR is the only path this
@@ -268,6 +290,18 @@ if [ "$DASHBOARD" = true ]; then
     echo "Dashboard: http://localhost:${DASHBOARD_PORT} (live once the container is up)" >&2
 fi
 
+# run-stream.sh starts the two edge relays only when it sees MOQ_LAB_CLUSTER. Each
+# edge needs its port published like the origin's: UDP for QUIC, TCP for HTTP.
+CLUSTER_ARGS=()
+if [ "$CLUSTER" = true ]; then
+    CLUSTER_ARGS=(-e MOQ_LAB_CLUSTER=true)
+    for EDGE_PORT in "$((PORT + 1))" "$((PORT + 2))"; do
+        CLUSTER_ARGS+=(-p "$EDGE_PORT:$EDGE_PORT/udp" -p "$EDGE_PORT:$EDGE_PORT/tcp")
+    done
+    echo "Cluster: origin relay on port ${PORT} (the publisher connects here), edge relays for viewers:" >&2
+    echo "  https://localhost:$((PORT + 1))/  https://localhost:$((PORT + 2))/" >&2
+fi
+
 # tc needs NET_ADMIN, inside the container's own network namespace only. Without
 # --netem the container doesn't get it.
 NETEM_ARGS=()
@@ -290,6 +324,6 @@ fi
 # Positions 9-15 of run-stream.sh are only read by the ad mode they belong to.
 podman run --name "$CONTAINER_NAME" --rm -it --init \
     ${CONTAINER_VOLUMES[@]+"${CONTAINER_VOLUMES[@]}"} ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} ${DASHBOARD_ARGS[@]+"${DASHBOARD_ARGS[@]}"} ${NETEM_ARGS[@]+"${NETEM_ARGS[@]}"} \
-    -p "$PORT:$PORT/udp" -p "$PORT:$PORT/tcp" \
+    -p "$PORT:$PORT/udp" -p "$PORT:$PORT/tcp" ${CLUSTER_ARGS[@]+"${CLUSTER_ARGS[@]}"} \
     "$IMAGE" "$CONTAINER_INPUT" "$BROADCAST" "$ABR_LADDER" "$PORT" "$SSAI" "$AD_BREAK_EVERY" "$CSAI" "$AD_BREAK_LENGTH" \
     "$SGAI" "$AD_BROADCAST" "$BLACKOUT_AT" "$BLACKOUT_LENGTH" "" "$PERSONALIZED_ADS" "$EVENTS_BROADCAST"
