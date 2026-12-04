@@ -10,6 +10,7 @@ import { fetchConfig, measureClockOffset, relayUrlFor, subscribeEvents } from ".
 import { playerEdge } from "./lib/cluster.js";
 import { DASH, duration, fixed, grade, gradeFps, mbps, THRESHOLDS } from "./lib/format.js";
 import { StreamMonitor } from "./lib/monitor.js";
+import { forcesWebSocket, transportLabel, withForcedWebSocket } from "./lib/transport.js";
 
 // Loaded only with --compare-hls, so hls.js stays out of the main bundle.
 const CompareHls = lazy(() => import("./components/CompareHls.jsx").then((m) => ({ default: m.CompareHls })));
@@ -31,7 +32,8 @@ const CONNECTION = {
     reconnecting: { status: "critical", label: "Reconnecting" },
 };
 
-const TRANSPORT_LABEL = { "webtransport": "WebTransport (QUIC)", "websocket": "WebSocket fallback" };
+// main.jsx already acted on it; read once, a toggle reloads the page.
+const FORCED_WEBSOCKET = forcesWebSocket(window.location.search);
 
 export default function App() {
     const [config, setConfig] = useState(null);
@@ -137,6 +139,9 @@ export default function App() {
     const s = snapshot ?? { connection: { state: "connecting" }, history: [], renditions: [] };
     const conn = CONNECTION[s.connection.state] ?? CONNECTION.connecting;
     const live = s.connection.state === "live";
+    const transport = transportLabel(s.connection.transport);
+    // WebSocket works, but it is the fallback: TCP adds head-of-line blocking.
+    const transportStatus = !transport ? "idle" : s.connection.transport === "websocket" ? "warning" : "good";
 
     const rttStatus = grade(s.rtt, ...THRESHOLDS.rtt);
     const lossStatus = grade(s.loss, ...THRESHOLDS.loss);
@@ -161,7 +166,6 @@ export default function App() {
                     <p className="mt-1 text-xs text-ink-3">
                         {config ? relayUrlFor({ ...config, jwt: null }, edgePort) : DASH}
                         {config?.cluster && ` · edge ${edge}`}
-                        {s.connection.transport && ` · ${TRANSPORT_LABEL[s.connection.transport] ?? s.connection.transport}`}
                         {s.connection.version && ` · ${s.connection.version}`}
                         {live && s.connection.liveSince && ` · up ${duration(Date.now() - s.connection.liveSince)}`}
                     </p>
@@ -177,6 +181,16 @@ export default function App() {
                     <StatusBadge status={conn.status} pulse>
                         {conn.label}
                     </StatusBadge>
+                    <StatusBadge status={transportStatus}>Transport: {transport ?? "none yet"}</StatusBadge>
+                    {/* A full reload: the switch must act before any session connects. */}
+                    <a
+                        href={withForcedWebSocket(window.location.href, !FORCED_WEBSOCKET)}
+                        aria-pressed={FORCED_WEBSOCKET}
+                        title="Reload the page with or without ?transport=websocket"
+                        className={`rounded-md border px-2.5 py-1 text-xs hover:text-ink ${FORCED_WEBSOCKET ? "border-warning/40 bg-warning/10 text-ink" : "border-line bg-surface-2 text-ink-2"}`}
+                    >
+                        {FORCED_WEBSOCKET ? "WebSocket forced · undo" : "Force WebSocket"}
+                    </a>
                 </div>
             </header>
 
@@ -213,7 +227,7 @@ export default function App() {
                         label="Connection"
                         value={conn.label}
                         status={conn.status}
-                        statusLabel={s.connection.transport ? (TRANSPORT_LABEL[s.connection.transport] ?? s.connection.transport) : "No session"}
+                        statusLabel={transport ?? "No session"}
                         hint={s.connection.version ?? undefined}
                     />
                     <Stat

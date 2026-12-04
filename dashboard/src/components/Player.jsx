@@ -2,6 +2,7 @@ import "@moq/watch/element";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DASH } from "../lib/format.js";
 import { EventTimeline, SEGMENTATION_TYPE, SEGMENTATION_TYPE_NAMES, upidBroadcast } from "../lib/sgai.js";
+import { transportLabel } from "../lib/transport.js";
 import { Card } from "./Card.jsx";
 import { StatusBadge } from "./Status.jsx";
 
@@ -27,6 +28,7 @@ export function Player({ config, relayUrl }) {
     const [timelineState, setTimelineState] = useState(null);
     const [records, setRecords] = useState([]);
     const [switches, setSwitches] = useState([]);
+    const [transport, setTransport] = useState(null);
     const adBroadcast = useRef(null);
     const switchedAt = useRef(null);
 
@@ -91,6 +93,11 @@ export function Player({ config, relayUrl }) {
                         </StatusBadge>
                     )}
                     {timeline && <StatusBadge status={timeline.status}>{timeline.label}</StatusBadge>}
+                    {/* The player has its own session, apart from the dashboard's monitor:
+                        each one races WebTransport and WebSocket by itself. */}
+                    <StatusBadge status={transport ? (transport === "websocket" ? "warning" : "good") : "idle"}>
+                        {transportLabel(transport) ?? "Not connected"}
+                    </StatusBadge>
                     <button
                         type="button"
                         onClick={() => setMuted((m) => !m)}
@@ -112,6 +119,7 @@ export function Player({ config, relayUrl }) {
                         muted={muted}
                         paused={blackout !== null}
                         onFirstFrame={() => onFirstFrame(view.kind)}
+                        onTransport={setTransport}
                     />
                     {blackout !== null && (
                         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/90 p-4 text-center">
@@ -162,10 +170,12 @@ export function Player({ config, relayUrl }) {
 // which closes its subscription: the UNSUBSCRIBE/RESUBSCRIBE of the SGAI spec. Changing
 // `name` on one element instead reuses its video pipeline, and the first frames of the
 // new broadcast then fail to decode (content and ad share the track name 0.m4s).
-export function Watch({ url, name, muted, paused, onFirstFrame }) {
+export function Watch({ url, name, muted, paused, onFirstFrame, onTransport }) {
     const ref = useRef(null);
     const onFirstFrameRef = useRef(onFirstFrame);
     onFirstFrameRef.current = onFirstFrame;
+    const onTransportRef = useRef(onTransport);
+    onTransportRef.current = onTransport;
 
     useEffect(() => {
         const el = ref.current;
@@ -183,6 +193,14 @@ export function Watch({ url, name, muted, paused, onFirstFrame }) {
             onFirstFrameRef.current();
         });
         return stop;
+    }, []);
+
+    // "webtransport" or "websocket" while connected, undefined in between. It can
+    // change on a reconnect, for example when UDP gets blocked.
+    useEffect(() => {
+        const transport = ref.current.connection.transport;
+        onTransportRef.current?.(transport.peek() ?? null);
+        return transport.subscribe((value) => onTransportRef.current?.(value ?? null));
     }, []);
 
     return (

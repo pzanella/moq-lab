@@ -41,7 +41,7 @@
 #                      dashboard, each with its latency. Not with the ad modes.
 #                      See README.md "MoQ vs HLS".
 # --netem PROFILE      Shape the network between the relay and its viewers: mobile,
-#                      lossy, congested, satellite, or off (see lib/netem.mjs). With
+#                      lossy, congested, satellite, udp-blocked, or off (see lib/netem.mjs). With
 #                      --dashboard, you can switch profiles there while the stream runs.
 #                      See README.md "Network lab".
 # --cluster          Run the relay as a small CDN: an origin relay (the publisher
@@ -159,8 +159,8 @@ fi
 
 # The container checks the name against lib/netem.mjs's profiles; this only keeps
 # anything that isn't a plain name out of the podman command line.
-if [ -n "$NETEM" ] && ! [[ "$NETEM" =~ ^[a-z]+$ ]]; then
-    echo "--netem: expected a profile name (mobile, lossy, congested, satellite, off), got '$NETEM'." >&2
+if [ -n "$NETEM" ] && ! [[ "$NETEM" =~ ^[a-z-]+$ ]]; then
+    echo "--netem: expected a profile name (mobile, lossy, congested, satellite, udp-blocked, off), got '$NETEM'." >&2
     exit 1
 fi
 
