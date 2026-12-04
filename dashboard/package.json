@@ -14,15 +14,15 @@
   "dependencies": {
     "@moq/net": "0.4.6",
     "@moq/watch": "0.6.6",
-    "chart.js": "^4.5.1",
-    "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "chart.js": "^4.6.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^6.1.1",
-    "tailwindcss": "^4.3.3",
-    "vite": "^8.3.2"
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.0"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
