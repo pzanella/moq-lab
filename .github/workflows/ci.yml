@@ -422,7 +422,11 @@ jobs:
           slow http://localhost:15449/announced && { echo "relay traffic still delayed after off"; fail=1; }
           [ "$(post 'x; reboot')" = 400 ] || { echo "an unknown profile was not refused"; fail=1; }
 
-          [ "$fail" -ne 0 ] && podman logs ci-netem
+          if [ "$fail" -ne 0 ]; then
+            podman logs ci-netem
+            # Which addresses and filters the shaping uses, and how viewers connect.
+            podman exec ci-netem sh -c 'ip addr; tc filter show dev lo; tc filter show dev eth0; ss -tn' || true
+          fi
           podman rm -f ci-netem
           exit "$fail"
 
