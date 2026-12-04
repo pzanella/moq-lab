@@ -12,6 +12,11 @@ any breaking changes worth flagging for the next person to bump.
 ## Unreleased
 
 ### Added
+- Unit tests in `test/`, run with `node --test` (or `pnpm test`). They check
+  the pure modules: the SCTE-35 encoder, fMP4 parsing, MOQ URLs, Event
+  Timeline records, the ingest clock, the netem filters, and the dashboard's
+  number formatting. They need no Podman and no `pnpm install`, so CI's
+  `lint` job runs them in a few seconds, before the slow smoke tests.
 - Network lab: `stream.sh --netem PROFILE` (`mobile`, `lossy`,
   `congested`, `satellite`, `off`) shapes what the relay sends to its
   viewers with Linux netem. The profiles are in the new `lib/netem.mjs`. With
@@ -82,6 +87,9 @@ any breaking changes worth flagging for the next person to bump.
   SCTE's member paywall. Tracked as a known gap (see GitHub issue).
 
 ### Changed
+- CI runs on a fixed runner image (`ubuntu-26.04`) instead of `ubuntu-latest`.
+  A new Ubuntu release once broke CI with no change in this repo. Moving to a
+  new image is now a choice, made in its own PR.
 - Updated `@moq/net` 0.3.5 → 0.4.6 (root and `dashboard/`) and `@moq/msf`
   0.2.2 → 0.3.1. `@moq/msf` 0.3.1 still needs `patches/@moq__msf.patch`.
   The 0.4 API is new, so `sgai/` and the dashboard were rewritten for it:

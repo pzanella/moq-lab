@@ -19,7 +19,8 @@
     "ffmpeg"
   ],
   "scripts": {
-    "stream": "./stream.sh"
+    "stream": "./stream.sh",
+    "test": "node --test 'test/*.test.mjs'"
   },
   "dependencies": {
     "@moq/msf": "0.3.1",

@@ -43,6 +43,7 @@ moq-lab/
 ├── ssai/                  ← Server-Side Ad Insertion (in-container proxy)
 ├── csai/                  ← CSAI SCTE-35 signaling (in-container proxy)
 ├── sgai/                  ← Server-Guided Ad Insertion (host-side publisher)
+├── test/                  ← unit tests for the pure modules (node --test)
 └── dashboard/             ← optional monitoring web UI (React + Vite), built into the image
 ```
 
