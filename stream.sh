@@ -4,6 +4,7 @@
 #                   [--sgai-mode] [--auth] [--auth-key FILE]
 #                   [--dashboard] [--dashboard-port N] [--compare-hls] [--netem PROFILE]
 #                   [--cluster] [--live] [--rtmp-port N] [--srt-port N]
+#                   [--format cmaf|legacy|loc]
 #
 # --source URL         Stream from an http(s) URL -- an MP4 file, an HLS playlist
 #                      (.m3u8), or a DASH manifest (.mpd), on demand or live --
@@ -56,6 +57,11 @@
 #                      --source, --abr-ladder, or the ad modes. See README.md "Live ingest".
 # --rtmp-port N        With --live: the host port for RTMP (default: 1935).
 # --srt-port N         With --live: the host port for SRT (default: 9000).
+# --format F         The container of the media tracks: cmaf (default, fMP4 into
+#                      `moq import fmp4`) or legacy (MPEG-TS into `moq import ts`).
+#                      loc is refused: moq-cli 0.14.8 can't publish it. Base
+#                      pipeline only (no ad mode, not with --live). See README.md
+#                      "Media formats".
 set -euo pipefail
 
 # Yellow only when stderr is an actual terminal -- keeps piped/redirected output
@@ -92,6 +98,8 @@ CLUSTER=false
 LIVE=false
 RTMP_PORT=1935
 SRT_PORT=9000
+FORMAT=cmaf
+FORMAT_SET=false
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -116,6 +124,7 @@ while [ $# -gt 0 ]; do
         --live) LIVE=true; shift ;;
         --rtmp-port) RTMP_PORT="$2"; shift 2 ;;
         --srt-port) SRT_PORT="$2"; shift 2 ;;
+        --format) FORMAT="$2"; FORMAT_SET=true; shift 2 ;;
         *) NAME="$1"; NAME_SET=true; shift ;;
     esac
 done
@@ -126,6 +135,27 @@ MODES_ON=0
 [ "$SGAI" = true ] && MODES_ON=$((MODES_ON + 1))
 if [ "$MODES_ON" -gt 1 ]; then
     echo "--ssai-mode, --csai-mode, and --sgai-mode are mutually exclusive (different pipelines)." >&2
+    exit 1
+fi
+
+# Each format maps to one `moq import` input in run-stream.sh. LOC is a real
+# hang container (and @moq/watch plays it), but moq-cli 0.14.8 has no input that
+# produces it, so say that instead of quietly streaming something else.
+case "$FORMAT" in
+    cmaf|legacy) ;;
+    loc)
+        echo "--format loc: moq-cli 0.14.8 can't publish LOC. \`moq import\` picks the container from its input (fmp4 gives cmaf, ts gives legacy) and has no option for LOC; only moq-dev's GStreamer plugin writes it. @moq/watch 0.6 could play it. See README.md \"Media formats\"." >&2
+        exit 1
+        ;;
+    *)
+        echo "--format: expected cmaf, legacy, or loc, got '$FORMAT'." >&2
+        exit 1
+        ;;
+esac
+# The ad pipelines each need one input: SSAI and SGAI use fMP4 (cmaf), CSAI
+# uses MPEG-TS (legacy) for its SCTE-35 track.
+if [ "$FORMAT_SET" = true ] && [ "$MODES_ON" -gt 0 ]; then
+    echo "--format only works with the base pipeline (no --ssai-mode, --csai-mode, or --sgai-mode)." >&2
     exit 1
 fi
 
@@ -221,6 +251,12 @@ if [ "$LIVE" = true ]; then
     fi
     if [ "$MODES_ON" -gt 0 ] || [ "$ABR_LADDER" = true ]; then
         echo "--live only works with the base stream (no --ssai-mode, --csai-mode, --sgai-mode, or --abr-ladder)." >&2
+        exit 1
+    fi
+    # moq-cli's RTMP (FLV) and SRT (MPEG-TS) listeners pick the container
+    # themselves, and both write legacy; no ffmpeg in the container could change it.
+    if [ "$FORMAT_SET" = true ]; then
+        echo "--live can't be combined with --format: moq-cli's RTMP and SRT listeners always publish the legacy container." >&2
         exit 1
     fi
     for INGEST_PORT in "$RTMP_PORT" "$SRT_PORT"; do
@@ -339,6 +375,10 @@ if [ "$CLUSTER" = true ]; then
     echo "  https://localhost:$((PORT + 1))/  https://localhost:$((PORT + 2))/" >&2
 fi
 
+# run-stream.sh reads the format from MOQ_LAB_FORMAT (default cmaf).
+FORMAT_ARGS=(-e "MOQ_LAB_FORMAT=$FORMAT")
+[ "$FORMAT" != cmaf ] && echo "Media format: $FORMAT (see README.md \"Media formats\")." >&2
+
 # tc needs NET_ADMIN, inside the container's own network namespace only. Without
 # --netem the container doesn't get it.
 NETEM_ARGS=()
@@ -375,7 +415,7 @@ fi
 
 # Positions 9-15 of run-stream.sh are only read by the ad mode they belong to.
 podman run --name "$CONTAINER_NAME" --rm -it --init \
-    ${CONTAINER_VOLUMES[@]+"${CONTAINER_VOLUMES[@]}"} ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} ${DASHBOARD_ARGS[@]+"${DASHBOARD_ARGS[@]}"} ${NETEM_ARGS[@]+"${NETEM_ARGS[@]}"} \
+    ${CONTAINER_VOLUMES[@]+"${CONTAINER_VOLUMES[@]}"} ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} ${DASHBOARD_ARGS[@]+"${DASHBOARD_ARGS[@]}"} ${NETEM_ARGS[@]+"${NETEM_ARGS[@]}"} "${FORMAT_ARGS[@]}" \
     ${LIVE_ARGS[@]+"${LIVE_ARGS[@]}"} -p "$PORT:$PORT/udp" -p "$PORT:$PORT/tcp" ${CLUSTER_ARGS[@]+"${CLUSTER_ARGS[@]}"} \
     "$IMAGE" "$CONTAINER_INPUT" "$BROADCAST" "$ABR_LADDER" "$PORT" "$SSAI" "$AD_BREAK_EVERY" "$CSAI" "$AD_BREAK_LENGTH" \
     "$SGAI" "$AD_BROADCAST" "$BLACKOUT_AT" "$BLACKOUT_LENGTH" "" "$PERSONALIZED_ADS" "$EVENTS_BROADCAST"

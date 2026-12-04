@@ -13,6 +13,7 @@
 //                `clock`, plus lib/ingest-clock.mjs's startLagMs, corrected for
 //                host/container clock skew
 import * as Moq from "@moq/net";
+import { catalogFormat } from "./media-format.js";
 
 // hang's catalog track name (the ".json" suffix is hang's convention, not MSF's).
 const CATALOG_TRACK = "catalog.json";
@@ -414,6 +415,8 @@ export class StreamMonitor {
                       channels: audioEntry[1].numberOfChannels,
                   }
                 : null,
+            // The container of the media tracks (stream.sh --format), from the catalog.
+            format: catalogFormat(catalog),
             renditions: Object.entries(catalog?.video?.renditions ?? {})
                 .map(([name, r]) => ({ name, width: r.codedWidth, height: r.codedHeight, bitrate: r.bitrate ?? null }))
                 .sort((a, b) => (b.height ?? 0) - (a.height ?? 0)),

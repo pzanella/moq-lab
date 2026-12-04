@@ -29,6 +29,19 @@ any breaking changes worth flagging for the next person to bump.
 - New CI job `smoke-test-podman-live` (pushes a test pattern over RTMP and
   then SRT, and checks the broadcast and its catalog) and unit tests in
   `test/live.test.mjs`.
+- Media formats: `stream.sh --format cmaf|legacy|loc` picks the container of
+  the media tracks for the base stream. `cmaf` (the default) is what the
+  sandbox always published: fMP4 into `moq import fmp4`. `legacy` sends
+  MPEG-TS into `moq import ts`, which publishes hang's legacy container.
+  Both are tested with `--abr-ladder`, `--dashboard`, and `--compare-hls`. `loc` (draft-ietf-moq-loc) stops with a clear error:
+  moq-cli 0.14.8 has no input that writes it. The ad modes and
+  `--live` (its RTMP/SRT listeners always write legacy) refuse `--format`. The dashboard reads the container from the catalog and shows
+  it in the header (**Format**) and in a new **Container** stat, in red if
+  `@moq/watch` can't play it. With `--format legacy` the dashboard's ingest
+  tap reads MPEG-TS, so the end-to-end latency still works. The TS helpers
+  of `csai/ts-injector.mjs` moved to `lib/mpegts.mjs`. New CI job
+  `smoke-test-podman-formats` and unit tests in `test/media-format.test.mjs`
+  and `test/mpegts.test.mjs`. See README, "Media formats".
 - Relay cluster: `stream.sh --cluster` runs MoQ like a CDN. The container
   starts an origin relay on `--port` (the publisher connects here) and two
   edge relays on `--port`+1 and `--port`+2, linked with moq-relay 0.17.8's

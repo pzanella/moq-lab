@@ -152,6 +152,15 @@ export default function App() {
     const jitterStatus = grade(s.jitter, ...THRESHOLDS.jitter);
     const latencyStatus = grade(s.latency, ...THRESHOLDS.latency);
     const fpsStatus = gradeFps(s.fps, s.video?.nominalFps);
+    // stream.sh --format, as the catalog reports it. A container @moq/watch can't
+    // decode is shown in red, not hidden: the player would stay black.
+    const format = s.format ?? null;
+    const formatStatus = !format ? "idle" : format.playable ? "good" : "critical";
+    const formatHint = !format
+        ? undefined
+        : format.playable
+          ? `${format.spec ?? "Mixed containers"} · plays in @moq/watch`
+          : "@moq/watch can't play this container";
 
     const latencyHint = !eventsConnected
         ? "Dashboard server unreachable"
@@ -186,6 +195,12 @@ export default function App() {
                         {conn.label}
                     </StatusBadge>
                     <StatusBadge status={transportStatus}>Transport: {transport ?? "none yet"}</StatusBadge>
+                    <span title={formatHint}>
+                        <StatusBadge status={formatStatus}>
+                            Format: {format?.label ?? "none yet"}
+                            {format && !format.playable && " · not playable in @moq/watch"}
+                        </StatusBadge>
+                    </span>
                     {/* A full reload: the switch must act before any session connects. */}
                     <a
                         href={withForcedWebSocket(window.location.href, !FORCED_WEBSOCKET)}
@@ -307,7 +322,7 @@ export default function App() {
                     )
                 }
             >
-                <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
                     <Stat
                         label="Resolution"
                         value={s.video?.width ? `${s.video.width}×${s.video.height}` : DASH}
@@ -335,6 +350,13 @@ export default function App() {
                                 ? `Audio ${s.audio.codec}, ${(s.audio.sampleRate / 1000).toFixed(1)} kHz, ${s.audio.channels}ch`
                                 : undefined
                         }
+                    />
+                    <Stat
+                        label="Container"
+                        value={format?.label ?? DASH}
+                        status={formatStatus}
+                        statusLabel={format ? (format.playable ? "Plays in @moq/watch" : "Not playable in @moq/watch") : "No catalog yet"}
+                        hint={format?.spec ?? undefined}
                     />
                 </div>
                 <div className="mt-3 grid gap-3 lg:grid-cols-2">
