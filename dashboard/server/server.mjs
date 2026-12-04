@@ -271,6 +271,9 @@ setInterval(() => {
 if (LOG_FILE) tailLogFile(LOG_FILE);
 if (INGEST_FILE) watchIngestFile(INGEST_FILE);
 
-server.listen(PORT, "0.0.0.0", () => {
+// No host: Node listens on "::" with IPv4 too (or on 0.0.0.0 without IPv6).
+// Newer Podman versions (with pasta) can forward the port to the container over
+// IPv6, and an IPv4-only server then resets the connection.
+server.listen(PORT, () => {
     log(`serving on port ${PORT} (broadcast=${CONFIG.broadcast}, relay port ${CONFIG.relayPort})`);
 });

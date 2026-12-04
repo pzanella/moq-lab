@@ -195,6 +195,17 @@ any breaking changes worth flagging for the next person to bump.
   against real binaries after the bump.
 
 ### Fixed
+- CI works again on `ubuntu-latest`, which is now Ubuntu 26.04 with a newer
+  Podman. Its port forwarder (pasta) can send a connection to the container
+  over IPv6. The dashboard server listened on `0.0.0.0` only, so it reset
+  these connections (`curl` exit code 56). It now listens on `::`, which
+  also accepts IPv4. `lib/netem.mjs` now also shapes IPv6 traffic from the
+  relay port (one more u32 filter on `eth0` and `lo`), and it no longer
+  accepts a name like `constructor` as a profile.
+- `stream.sh`: the Podman machine check no longer pipes into `grep -q`.
+  With `pipefail`, `grep -q` can exit before `podman machine list`, and the
+  pipe then fails even when a machine exists. The newer Shellcheck in CI
+  reports this as SC2337.
 - SGAI: events no longer get lost when two of them are sent close together.
   The cause was on the reading side: each event was its own MoQ group, and
   `@moq/net`'s track-level `readFrame()`/`readJson()` drops an older group
