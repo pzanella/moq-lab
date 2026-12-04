@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // The "MOQ Ad Decisioning Publisher" from the SGAI-over-MOQ architecture.
 //
-// Runs on the host (not inside the Podman sandbox). Connects to the relay
-// started by stream.sh --sgai-mode and publishes a third, independent
+// Runs inside the sandbox container: run-stream.sh starts it with --sgai-mode.
+// Connects to the relay and publishes a third, independent
 // broadcast carrying an org.scte.scte35.v1 Event Timeline: SCTE-35-shaped
 // JSON records signaling when to switch between the content and ad
 // broadcasts. Ad-break timing is schedule-based (ad-break-every / ad-break-length),
 // not derived from parsing media timestamps.
 //
 // It also owns the ad broadcast's lifecycle: at the start of every ad break it
-// `podman exec`s a fresh, single-shot `ffmpeg | moq import` into the sandbox
-// container, so the ad always starts at its own frame 0 instead of wherever a
+// starts a fresh, single-shot `ffmpeg | moq import` (see sgai/ad-publish.mjs),
+// so the ad always starts at its own frame 0 instead of wherever a
 // continuously-looping stream happened to be when the break began.
 //
 // It also observes the real content track to publish a Media Timeline (see
@@ -19,16 +19,17 @@
 // lib/msf-uri.mjs).
 //
 // Usage:
-//   node ad-decisioning-publisher.mjs --url https://localhost:4443 \
+//   node ad-decisioning-publisher.mjs --url http://127.0.0.1:4443/ \
 //     --content-broadcast bbb.hang --ad-broadcast bbb-ad.hang \
 //     --events-broadcast bbb-events --ad-break-every 30 --ad-break-length 15 \
-//     --container-name moq-stream-1234 --relay-port 4443 --ad-file /tmp/ad_normalized.mp4 \
+//     --ad-file /tmp/ad_normalized.mp4 \
 //     [--blackout-at 45] [--blackout-length 10] [--blackout-alt-upid moqt://localhost/alt.hang] \
 //     [--upid-token-template true]
 //
 // On a relay started with stream.sh --auth/--auth-key, add a publish token to --url:
-// --url "http://localhost:4443/?jwt=<token>".
+// --url "http://127.0.0.1:4443/?jwt=<token>". The ad publishes use the same URL.
 import { spawn } from "node:child_process";
+import { adPublishArgs, cycleAdBroadcast } from "./ad-publish.mjs";
 import * as Msf from "@moq/msf";
 import { CATALOG_TRACK_NAME, connectRelay, Moq, waitForAnnounced, waitForBroadcast } from "./transport.mjs";
 import {
@@ -58,8 +59,6 @@ const adBroadcast = args["ad-broadcast"];
 const eventsBroadcast = args["events-broadcast"];
 const adBreakEvery = Number(args["ad-break-every"] ?? 30);
 const adBreakLength = Number(args["ad-break-length"]);
-const containerName = args["container-name"];
-const relayPort = args["relay-port"];
 const adFile = args["ad-file"] ?? "/tmp/ad_normalized.mp4";
 // Optional regional-blackout demo (SGAI-over-MOQ spec section 4.2): fires once,
 // blackoutAt seconds into the run, restoring after blackoutLength seconds.
@@ -76,8 +75,6 @@ for (const [flag, value] of [
     ["--content-broadcast", contentBroadcast],
     ["--ad-broadcast", adBroadcast],
     ["--events-broadcast", eventsBroadcast],
-    ["--container-name", containerName],
-    ["--relay-port", relayPort],
 ]) {
     if (!value) fail(`missing required ${flag}`);
 }
@@ -87,15 +84,6 @@ if (blackoutAt !== null && (!Number.isFinite(blackoutAt) || blackoutAt < 0)) fai
 if (blackoutAt !== null && (!Number.isFinite(blackoutLength) || blackoutLength <= 0)) fail("--blackout-length must be a positive number");
 
 const cycleSecs = adBreakEvery + adBreakLength;
-
-// `adBroadcast` (e.g. "bbb-ad.hang") is a base name, not the literal broadcast published on the
-// wire. Each ad break gets its own uniquely-named broadcast (see cycleAdBroadcast()) instead of
-// reusing one name across a kill+restart -- see the comment on stopAd() for why reuse is unsafe.
-// The base's own ".hang" suffix (hang's catalog-format convention) is preserved on the per-cycle
-// name rather than stripped, so each one is independently well-formed.
-function cycleAdBroadcast(cycle) {
-    return adBroadcast.replace(/(\.hang)?$/, (suffix) => `-${cycle}${suffix}`);
-}
 
 // A subscriber resolves the actual broadcast to fetch from this URI, per the
 // SCTE-35 upid_uri's real purpose: pointing at where to fetch *this* specific
@@ -107,7 +95,7 @@ function cycleAdBroadcast(cycle) {
 // to the per-cycle broadcast name, which solves a different problem (safe
 // reuse across kill+restart, not personalization).
 function adUpidUri(cycle) {
-    const base = buildUri({ endpoint: "moqt://localhost", namespace: cycleAdBroadcast(cycle) });
+    const base = buildUri({ endpoint: "moqt://localhost", namespace: cycleAdBroadcast(adBroadcast, cycle) });
     return upidTokenTemplate ? `${base}&tok=%token%` : base;
 }
 
@@ -121,6 +109,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     process.on(signal, () => {
         running = false;
         shutdown.abort();
+        stopAd();
     });
 }
 
@@ -255,30 +244,36 @@ function emitMediaTimelineEntry(entry) {
     }
 })();
 
-// Launches a single playthrough of the ad, from its own frame 0, as a detached process inside
-// the sandbox container, publishing under this cycle's own unique broadcast name.
-// The ad publish reuses --url's publish token, if any. 127.0.0.1, not localhost:
-// see RELAY_URL in run-stream.sh.
-const jwt = new URL(url).searchParams.get("jwt");
-const adRelayUrl = `http://127.0.0.1:${relayPort}/${jwt ? `?jwt=${jwt}` : ""}`;
+// Starts a single playthrough of the ad, from its own frame 0, publishing under this cycle's
+// own unique broadcast name. ffmpeg and moq run as two child processes joined by a pipe, so
+// they can be stopped directly. Their output is ignored, like before: ffmpeg runs with
+// -v quiet, and moq's own log would only repeat what this script already logs.
+let adProcs = [];
 
 function publishAdOnce(broadcastName) {
-    const cmd = `ffmpeg -hide_banner -v quiet -re -i "${adFile}" -c copy ` +
-        `-f mp4 -movflags cmaf+separate_moof+delay_moov+skip_trailer -frag_duration 1000 - | ` +
-        `moq --connect "${adRelayUrl}" --broadcast "${broadcastName}" import fmp4`;
-    const proc = spawn("podman", ["exec", "-d", containerName, "sh", "-c", cmd], { stdio: "ignore" });
-    proc.on("error", (err) => log(`failed to launch ad publish: ${err.message}`));
+    const argv = adPublishArgs({ adFile, relayUrl: url, broadcast: broadcastName });
+    const ffmpeg = spawn("ffmpeg", argv.ffmpeg, { stdio: ["ignore", "pipe", "ignore"] });
+    const moq = spawn("moq", argv.moq, { stdio: ["pipe", "ignore", "ignore"] });
+    ffmpeg.stdout.pipe(moq.stdin);
+    // Without these handlers, a missing binary or a closed pipe would crash this script
+    // and stop all signaling, not only this ad.
+    for (const [name, proc] of [["ffmpeg", ffmpeg], ["moq", moq]]) {
+        proc.on("error", (err) => log(`ad publish: ${name} failed: ${err.message}`));
+    }
+    moq.stdin.on("error", () => {});
+    adProcs = [ffmpeg, moq];
 }
 
 // ffmpeg exits on its own once the file reaches EOF, but moq doesn't close its relay
 // connection on stdin EOF -- it lingers until the relay's own idle timeout. Since every ad break
 // uses its own unique broadcast name (see cycleAdBroadcast()), a lingering old session can never
-// be confused with a new one, so this is purely resource hygiene (freeing the container's CPU
-// and the relay's connection slot), not a correctness requirement -- no need to wait for it.
-function stopAd(broadcastName) {
-    const cmd = `pkill -f 'broadcast ${broadcastName} import fmp4' || true`;
-    const proc = spawn("podman", ["exec", "-d", containerName, "sh", "-c", cmd], { stdio: "ignore" });
-    proc.on("error", (err) => log(`failed to stop ad publish: ${err.message}`));
+// be confused with a new one, so this is purely resource hygiene (freeing CPU and the relay's
+// connection slot), not a correctness requirement -- no need to wait for it.
+function stopAd() {
+    for (const proc of adProcs) {
+        if (proc.exitCode === null && proc.signalCode === null) proc.kill();
+    }
+    adProcs = [];
 }
 
 log(`schedule: ${adBreakEvery}s content -> ${adBreakLength}s ad, repeating. events broadcast: '${eventsBroadcast}'`);
@@ -312,7 +307,7 @@ while (running) {
     const breakStartMs = cycle * cycleSecs * 1000 + adBreakEvery * 1000;
     const breakEndMs = breakStartMs + adBreakLength * 1000;
 
-    const cycleAdBroadcastName = cycleAdBroadcast(cycle);
+    const cycleAdBroadcastName = cycleAdBroadcast(adBroadcast, cycle);
     startEventsCycle(cycle);
 
     await sleepUntil(breakStartMs);
@@ -321,18 +316,17 @@ while (running) {
     // adStart's segmentation_upid_uri points a subscriber at cycleAdBroadcastName, so emitting it
     // before that broadcast is actually announced on the relay is a real race, not just a
     // theoretical one: publishAdOnce() above only *launches* (detached, fire-and-forget) the
-    // podman exec that runs ffmpeg | moq import -- moq still has to fork inside the container,
-    // open its own connection to the relay, and get its ANNOUNCE processed before the broadcast
+    // ffmpeg | moq import -- moq still has to start, open its own connection to the relay, and get its ANNOUNCE processed before the broadcast
     // exists on the wire. A subscriber that reacts to adStart by immediately FETCHing gets nothing
     // if it wins that race, which it reliably does on a cold container (first ad break of a run,
-    // before the shell/ffmpeg/moq binaries are warm in the page cache) -- later breaks are usually
+    // before the ffmpeg/moq binaries are warm in the page cache) -- later breaks are usually
     // fast enough to not notice, which is why this only shows up on the very first break. Waiting
     // for the relay's own ANNOUNCE (the same primitive the Media Timeline observer above uses for
     // the content broadcast) makes the guarantee real instead of incidental.
-    // Capped rather than an unbounded wait: if the podman exec above never results in an
-    // ANNOUNCE (e.g. the container/ffmpeg/moq chain failed outright), waitForAnnounced()
+    // Capped rather than an unbounded wait: if the ad publish above never results in an
+    // ANNOUNCE (e.g. the ffmpeg/moq chain failed outright), waitForAnnounced()
     // would otherwise never resolve, freezing every subsequent ad
-    // break behind this one. The cap is generous relative to podman-exec-cold-start latency
+    // break behind this one. The cap is generous relative to cold-start latency
     // but still bounded by the break's own length, so a stuck wait can't outlast its break.
     const ANNOUNCE_WAIT_CAP_MS = Math.min(8000, adBreakLength * 1000);
     const adAnnounced = await waitForAnnounced(consumed, cycleAdBroadcastName, {
@@ -354,7 +348,7 @@ while (running) {
     if (!running) break;
     emit(adEnd(breakEndMs, adEventId));
     emit(placementOpportunityEnd(breakEndMs, poEventId));
-    stopAd(cycleAdBroadcastName);
+    stopAd();
 
     cycle += 1;
 }

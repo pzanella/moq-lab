@@ -106,11 +106,14 @@ jobs:
           # No real content broadcast in this job (see smoke-test-podman for that) --
           # blackout and token templating don't need one, only the Media Timeline
           # does, so those are exercised here and Media Timeline is checked there.
+          # The ad file doesn't exist and moq isn't installed here, so every ad
+          # publish fails: this also checks that a failed ad publish doesn't stop
+          # the signaling.
           nohup node sgai/ad-decisioning-publisher.mjs \
             --url http://localhost:4989 \
             --content-broadcast ci-test.hang --ad-broadcast ci-test-ad.hang \
             --events-broadcast ci-test-events --ad-break-every 2 --ad-break-length 2 \
-            --container-name ci-fake-container --relay-port 4989 --ad-file /nonexistent.mp4 \
+            --ad-file /nonexistent.mp4 \
             --blackout-at 3 --blackout-length 2 --upid-token-template true \
             > /tmp/publisher.log 2>&1 &
           PUB_PID=$!
@@ -921,9 +924,10 @@ jobs:
     needs: smoke-test-podman-build
     runs-on: ubuntu-26.04
     steps:
-      # sgai/ad-decisioning-publisher.mjs and sgai/debug-subscriber.mjs below
-      # are repo scripts that need node_modules, unlike the inline `node -e`
-      # checks in the other pipeline-mode jobs.
+      # The Ad Decisioning Publisher runs inside the container. Only
+      # sgai/debug-subscriber.mjs and the log check run on the runner, and they
+      # need node_modules, unlike the inline `node -e` checks in the other
+      # pipeline-mode jobs.
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
@@ -950,43 +954,47 @@ jobs:
 
       - name: Smoke test -- SGAI (Media Timeline, blackout, ad personalization)
         run: |
+          # Same arguments stream.sh passes for --sgai-mode --blackout-at 9
+          # --blackout-length 4 --personalized-ads. The dashboard port is only set
+          # so run-stream.sh writes its log file (checked below); it isn't published.
           podman run -d --name ci-sgai --init \
             -v "$PWD/assets/ci-test.mp4:/media/input.mp4:ro" \
             -v "$PWD/assets/ad.mp4:/media/ad.mp4:ro" \
+            -e MOQ_LAB_DASHBOARD_PORT=18080 \
             -p 15445:15445/udp -p 15445:15445/tcp \
-            moq-lab /media/input.mp4 ci-sgai.hang false 15445 false 6 false 6 true ci-sgai-ad.hang
+            moq-lab /media/input.mp4 ci-sgai.hang false 15445 false 6 false 6 \
+            true ci-sgai-ad.hang 9 4 "" true ci-sgai-events
 
+          # Through a file, not `podman logs | grep -q`: with pipefail, grep can
+          # exit before podman and fail the pipe.
+          connected=false
           for _ in $(seq 1 30); do
-            podman logs ci-sgai 2>&1 | grep -q "SGAI: ad file ready" && break
+            podman logs ci-sgai > /tmp/sgai-container.log 2>&1
+            if grep -q '^\[ad-decisioning\] .* connected to' /tmp/sgai-container.log; then
+              connected=true
+              break
+            fi
             sleep 1
           done
-          podman logs ci-sgai 2>&1 | grep -q "SGAI: ad file ready" || { echo "container never became ready"; podman logs ci-sgai; exit 1; }
+          [ "$connected" = true ] || { echo "publisher never connected"; cat /tmp/sgai-container.log; exit 1; }
 
-          nohup node sgai/ad-decisioning-publisher.mjs \
-            --url http://localhost:15445 \
-            --content-broadcast ci-sgai.hang --ad-broadcast ci-sgai-ad.hang \
-            --events-broadcast ci-sgai-events --ad-break-every 6 --ad-break-length 3 \
-            --container-name ci-sgai --relay-port 15445 --ad-file /tmp/ad_normalized.mp4 \
-            --blackout-at 9 --blackout-length 4 --upid-token-template true \
-            > /tmp/sgai-publisher.log 2>&1 &
-          PUB_PID=$!
-
-          sleep 1
           nohup node sgai/debug-subscriber.mjs \
             --url "http://localhost:15445#token=XYZ789" --events-broadcast ci-sgai-events \
             --content-broadcast ci-sgai.hang --ad-broadcast ci-sgai-ad.hang \
             > /tmp/sgai-subscriber.log 2>&1 &
           SUB_PID=$!
 
-          # Ad-break/blackout timing is wall-clock (Node setTimeout on the runner
-          # itself), so it's not at risk here -- but MEDIATIME only appears once
-          # the runner's ffmpeg has actually encoded a full GOP, which (like the
-          # CSAI SCTE-35 check) can take longer than expected on a slower/shared
-          # CI CPU. Poll for all patterns instead of a single fixed sleep, so a
-          # fast runner finishes early and a slow one still gets real margin.
+          # Ad-break/blackout timing is wall-clock (Node setTimeout), so it's not
+          # at risk here -- but MEDIATIME only appears once ffmpeg has actually
+          # encoded a full GOP, which (like the CSAI SCTE-35 check) can take
+          # longer than expected on a slower/shared CI CPU. Poll for all patterns
+          # instead of a single fixed sleep, so a fast runner finishes early and a
+          # slow one still gets real margin. "FETCH ad" needs an Ad Start record,
+          # which the publisher sends after the ad publish it started is announced.
           PATTERNS=(
             "catalog: events (eventtimeline), mediatime (mediatimeline)"
             "MEDIATIME m="
+            "would] FETCH ad"
             "resolved upid template"
             "RECV Program Blackout Override"
             "would] ENFORCE blackout"
@@ -1001,16 +1009,28 @@ jobs:
             sleep 1
           done
 
-          # Stop the publisher first, so the events it sent last can still arrive.
+          fail=0
+          # The publisher's log must also reach the dashboard's log view.
+          if ! podman exec ci-sgai grep -q '^\[ad-decisioning\] .* emit ' /tmp/moq-lab.log; then
+            echo "MISSING: publisher log lines in the dashboard log file"
+            fail=1
+          fi
+
+          # Stop the publisher (with the container) first, so the events it sent
+          # last can still arrive.
           STOP_MS=$(node -e 'console.log(Date.now())')
-          kill "$PUB_PID" 2>/dev/null || true
+          podman stop -t 10 ci-sgai > /dev/null
           sleep 1
           kill "$SUB_PID" 2>/dev/null || true
+          podman logs ci-sgai > /tmp/sgai-publisher.log 2>&1
 
-          echo "--- sgai-publisher.log ---"; cat /tmp/sgai-publisher.log
+          echo "--- container log ---"; cat /tmp/sgai-publisher.log
           echo "--- sgai-subscriber.log ---"; cat /tmp/sgai-subscriber.log
 
-          fail=0
+          if grep -q "was not announced" /tmp/sgai-publisher.log; then
+            echo "An ad publish was not announced in time"
+            fail=1
+          fi
           for pattern in "${PATTERNS[@]}"; do
             if ! grep -qF "$pattern" /tmp/sgai-subscriber.log; then
               echo "MISSING expected log line: $pattern"

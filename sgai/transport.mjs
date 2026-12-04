@@ -1,4 +1,4 @@
-// Shared MoQ relay connection helper for the host-side SGAI scripts.
+// Shared MoQ relay connection helper for the SGAI scripts (sgai/*.mjs).
 //
 // These scripts run in plain Node (not the browser), so a few things the
 // player's client code gets for free are missing:
@@ -13,6 +13,10 @@
 //      WebSocket must be told not to reject it.
 //   3. @moq/net and @moq/qmux call `Promise.withResolvers()`, which V8
 //      only shipped from Node 21.7/22 — also missing on Node 20.
+//   4. @moq/net calls the global `crypto.getRandomValues()`. Node only has
+//      that global from v19, and the container runs Debian bookworm's Node 18
+//      (ad-decisioning-publisher.mjs runs there), so it is set from node:crypto.
+import { webcrypto } from "node:crypto";
 import { WebSocket as NodeWebSocket } from "ws";
 
 class InsecureWebSocket extends NodeWebSocket {
@@ -24,6 +28,10 @@ class InsecureWebSocket extends NodeWebSocket {
 
 if (typeof globalThis.WebSocket === "undefined") {
     globalThis.WebSocket = InsecureWebSocket;
+}
+
+if (typeof globalThis.crypto === "undefined") {
+    globalThis.crypto = webcrypto;
 }
 
 if (typeof Promise.withResolvers !== "function") {
@@ -56,7 +64,7 @@ export const CATALOG_TRACK_NAME = "catalog";
 
 // Subscribing to a broadcast before the relay has announced it gets the
 // stream reset instead of queued -- wait for the ANNOUNCE first. Shared by
-// every host-side script that consumes a broadcast it doesn't itself own.
+// every SGAI script that consumes a broadcast it doesn't itself own.
 // `origin` is the Origin.Producer passed to connectRelay() as `consume`.
 // Resolves with the broadcast, or undefined once `signal` aborts or `timeoutMs` passes.
 export async function waitForBroadcast(origin, name, { signal, timeoutMs } = {}) {

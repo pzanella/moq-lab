@@ -110,6 +110,23 @@ any breaking changes worth flagging for the next person to bump.
   SCTE's member paywall. Tracked as a known gap (see GitHub issue).
 
 ### Changed
+- `--sgai-mode` now runs fully inside the container, so every mode needs only
+  Podman on your host. The `Containerfile` installs the npm packages of
+  `sgai/` in a separate build stage (with `patches/@moq__msf.patch`, runtime
+  packages only, about 14 MB) and copies them into the image. `run-stream.sh`
+  starts `sgai/ad-decisioning-publisher.mjs` in the background once the ad
+  file is ready, so its log now also shows in the dashboard's log view. The
+  ad publish of each break is now two local processes (`ffmpeg | moq`, see
+  `sgai/ad-publish.mjs`) instead of a `podman exec`. `stream.sh` no longer
+  needs Node.js, pnpm, or ffprobe on the host, and no longer runs
+  `pnpm install`; the ad break length is now read inside the container. All
+  SGAI flags work as before. The publisher's `--container-name` and
+  `--relay-port` options are gone: the ad publishes use `--url`.
+  `sgai/transport.mjs` also sets the global `crypto` that `@moq/net` needs,
+  which the image's Node 18 doesn't have. CI's `smoke-test-podman-sgai`
+  runs the publisher in the container, and checks that its log reaches the
+  dashboard's log file and that every ad publish is announced in time.
+  `test/ad-publish.test.mjs` tests the new helpers.
 - CI runs on a fixed runner image (`ubuntu-26.04`) instead of `ubuntu-latest`.
   A new Ubuntu release once broke CI with no change in this repo. Moving to a
   new image is now a choice, made in its own PR.
