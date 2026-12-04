@@ -4,9 +4,10 @@ import { LineChart } from "./components/LineChart.jsx";
 import { LogStream } from "./components/LogStream.jsx";
 import { Network } from "./components/Network.jsx";
 import { Player } from "./components/Player.jsx";
-import { Relay } from "./components/Relay.jsx";
+import { Relay, useRelay } from "./components/Relay.jsx";
 import { StatusBadge } from "./components/Status.jsx";
 import { fetchConfig, measureClockOffset, relayUrlFor, subscribeEvents } from "./lib/api.js";
+import { playerEdge } from "./lib/cluster.js";
 import { DASH, duration, fixed, grade, gradeFps, mbps, THRESHOLDS } from "./lib/format.js";
 import { StreamMonitor } from "./lib/monitor.js";
 
@@ -44,6 +45,16 @@ export default function App() {
     const monitorRef = useRef(null);
     const pendingLines = useRef([]);
     const latestIngest = useRef(null);
+    const [relay, setRelay] = useRelay(Boolean(config));
+    // stream.sh --cluster: the edge this page plays from. It starts on edge 1 and
+    // moves when its edge stops (see lib/cluster.js).
+    const [edge, setEdge] = useState(1);
+    const edgePort = config?.cluster?.edges.find((e) => e.id === edge)?.port;
+    const relayUrl = config ? relayUrlFor(config, edgePort) : null;
+
+    useEffect(() => {
+        if (config?.cluster) setEdge((current) => playerEdge(relay?.nodes, current));
+    }, [config, relay]);
 
     useEffect(() => {
         fetchConfig().then(setConfig, (err) => setConfigError(err.message));
@@ -52,7 +63,7 @@ export default function App() {
     useEffect(() => {
         if (!config) return;
         const monitor = new StreamMonitor({
-            relayUrl: relayUrlFor(config),
+            relayUrl,
             broadcast: config.broadcast,
             onSnapshot: setSnapshot,
         });
@@ -62,7 +73,7 @@ export default function App() {
         if (latestIngest.current) monitor.setIngest(latestIngest.current);
         monitorRef.current = monitor;
         return () => monitor.close();
-    }, [config]);
+    }, [config, relayUrl]);
 
     // Log lines can arrive in bursts (startup, ffmpeg errors); batch them into one
     // render per animation frame instead of one per line.
@@ -148,7 +159,8 @@ export default function App() {
                         {config?.broadcast ?? DASH}
                     </h1>
                     <p className="mt-1 text-xs text-ink-3">
-                        {config ? relayUrlFor({ ...config, jwt: null }) : DASH}
+                        {config ? relayUrlFor({ ...config, jwt: null }, edgePort) : DASH}
+                        {config?.cluster && ` · edge ${edge}`}
                         {s.connection.transport && ` · ${TRANSPORT_LABEL[s.connection.transport] ?? s.connection.transport}`}
                         {s.connection.version && ` · ${s.connection.version}`}
                         {live && s.connection.liveSince && ` · up ${duration(Date.now() - s.connection.liveSince)}`}
@@ -180,7 +192,7 @@ export default function App() {
                 <Suspense>
                     <CompareHls
                         broadcast={config.broadcast}
-                        relayUrl={relayUrlFor(config)}
+                        relayUrl={relayUrl}
                         hlsUrl={config.hls}
                         moqLatency={s.latency}
                         clockOffset={clockOffset}
@@ -188,12 +200,12 @@ export default function App() {
                     />
                 </Suspense>
             ) : (
-                config && <Player config={config} relayUrl={relayUrlFor(config)} />
+                config && <Player config={config} relayUrl={relayUrl} />
             )}
 
             {config?.netem && <Network profiles={config.netem} />}
 
-            {config && <Relay />}
+            {config && <Relay relay={relay} onRelay={setRelay} playerEdge={config.cluster ? edge : undefined} />}
 
             <Card title="Transport & QUIC" subtitle="Measured on this browser's own MoQ session to the relay">
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">

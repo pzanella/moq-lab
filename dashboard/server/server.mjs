@@ -13,11 +13,13 @@
 //   GET /api/relay    the relay's own numbers (sessions, viewers, egress/ingress Mbps,
 //                     history), from its internal /metrics listener (relay.mjs)
 //   POST /api/relay/viewers  start or stop headless viewers until N run: {"count": N}
+//   POST /api/relay/edge     stream.sh --cluster: stop or start an edge relay: {"edge": 1, "running": false}
 //   GET /hls/...      the stream as HLS, forwarded to `moq export hls` (stream.sh --compare-hls)
 //
 // Usage: node server.mjs --port 8080 --relay-port 4443 --broadcast bbb.hang --mode base
 //                        --abr-ladder false --log-file /tmp/moq-lab.log --ingest-file /tmp/moq-lab-ingest.json
 //                        --relay-internal 127.0.0.1:9101
+//                        [--cluster-edges 4444=127.0.0.1:9102,4445=127.0.0.1:9103]
 //                        [--hls-port 4441]
 import { createReadStream, existsSync, openSync, readFileSync, readSync, statSync, closeSync } from "node:fs";
 import { createServer, request } from "node:http";
@@ -26,7 +28,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "../../lib/cli.mjs";
 import { createLogger } from "../../lib/log.mjs";
 import { applyProfile, currentShaping, PROFILES } from "../../lib/netem.mjs";
-import { createRelay } from "./relay.mjs";
+import { createRelay, parseEdges } from "./relay.mjs";
 
 const log = createLogger("dashboard");
 
@@ -36,6 +38,8 @@ const LOG_FILE = args["log-file"];
 const INGEST_FILE = args["ingest-file"];
 const HLS_PORT = args["hls-port"] ? Number(args["hls-port"]) : null;
 const DIST = fileURLToPath(new URL(args.dist ?? "../dist/", import.meta.url));
+// stream.sh --cluster: the edge relays, each with its relay port and internal listener.
+const EDGES = parseEdges(args["cluster-edges"]);
 
 const CONFIG = {
     broadcast: args.broadcast,
@@ -56,6 +60,8 @@ const CONFIG = {
         : null,
     // The HLS playlist for the "MoQ vs HLS" view, on this same origin.
     hls: HLS_PORT ? `/hls/${args.broadcast}/master.m3u8` : null,
+    // With --cluster the browser plays from an edge, not from the origin at relayPort.
+    cluster: EDGES.length ? { edges: EDGES.map(({ id, port }) => ({ id, port })) } : null,
 };
 
 const relay = args["relay-internal"]
@@ -65,6 +71,7 @@ const relay = args["relay-internal"]
           broadcast: CONFIG.broadcast,
           jwt: CONFIG.jwt,
           log,
+          edges: EDGES,
       })
     : null;
 
@@ -228,6 +235,22 @@ async function handleViewers(req, res) {
     sendJson(res, relay.snapshot());
 }
 
+async function handleEdge(req, res) {
+    if (!relay?.setEdge) {
+        res.writeHead(404).end();
+        return;
+    }
+    if (req.method !== "POST") {
+        res.writeHead(405).end();
+        return;
+    }
+    // Same guard as /api/netem: only the dashboard itself can stop an edge.
+    if (req.headers["content-type"] !== "application/json") throw new Error("expected application/json");
+    const { edge, running } = await readJsonBody(req);
+    relay.setEdge(edge, running === true);
+    sendJson(res, relay.snapshot());
+}
+
 // Forwards /hls/<path> to `moq export hls` on the container's loopback, so the
 // browser loads HLS from the same origin as the page (no CORS setup needed).
 function proxyHls(req, res) {
@@ -289,6 +312,14 @@ const server = createServer((req, res) => {
 
     if (pathname === "/api/relay/viewers") {
         handleViewers(req, res).catch((err) => {
+            res.writeHead(400, { "content-type": "text/plain" });
+            res.end(`${err.message}\n`);
+        });
+        return;
+    }
+
+    if (pathname === "/api/relay/edge") {
+        handleEdge(req, res).catch((err) => {
             res.writeHead(400, { "content-type": "text/plain" });
             res.end(`${err.message}\n`);
         });

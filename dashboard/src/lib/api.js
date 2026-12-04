@@ -40,12 +40,24 @@ export async function setViewers(count) {
     return res.json();
 }
 
+// stream.sh --cluster: stop or start an edge relay, to see failover.
+export async function setEdge(edge, running) {
+    const res = await fetch("/api/relay/edge", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ edge, running }),
+    });
+    if (!res.ok) throw new Error((await res.text()).trim() || `/api/relay/edge: HTTP ${res.status}`);
+    return res.json();
+}
+
 // The relay is published on the same host the dashboard was opened from.
 // http:// (not https://) is deliberate: @moq/net then fetches the relay's
 // self-signed certificate fingerprint from /certificate.sha256 and pins it for
 // the WebTransport session, so there's no browser certificate warning to click through.
-export function relayUrlFor(config) {
-    const url = new URL(`http://${window.location.hostname}:${config.relayPort}/`);
+// `port` picks another relay than config.relayPort: an edge, with --cluster.
+export function relayUrlFor(config, port = config.relayPort) {
+    const url = new URL(`http://${window.location.hostname}:${port}/`);
     if (config.jwt) url.searchParams.set("jwt", config.jwt);
     return url.toString();
 }
