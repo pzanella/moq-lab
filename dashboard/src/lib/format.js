@@ -60,3 +60,17 @@ export function duration(ms) {
 export function mbps(bitsPerSecond) {
     return bitsPerSecond ? `${(bitsPerSecond / 1e6).toFixed(2)} Mbps` : DASH;
 }
+
+// HLS latency for the "MoQ vs HLS" view: now, on the container's clock, minus the
+// wall-clock time of the frame on screen (hls.js `playingDate`, from
+// EXT-X-PROGRAM-DATE-TIME). startLagMs is added back as for the MoQ figure (see
+// lib/ingest-clock.mjs), so both numbers start from the same moment.
+export function hlsLatency({ nowMs, clockOffsetMs, playingDateMs, startLagMs }) {
+    return nowMs + (clockOffsetMs ?? 0) - (playingDateMs - (startLagMs ?? 0));
+}
+
+// How far HLS is behind MoQ, or null until both have a latency.
+export function compareLatency(moqMs, hlsMs) {
+    if (!(moqMs > 0) || !(hlsMs > 0)) return null;
+    return { ratio: hlsMs / moqMs, behindMs: hlsMs - moqMs };
+}

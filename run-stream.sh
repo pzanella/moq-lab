@@ -67,13 +67,23 @@ if [ -n "$DASHBOARD_PORT" ]; then
     elif [ "$SGAI" = true ]; then DASHBOARD_MODE=sgai
     else DASHBOARD_MODE=base
     fi
+    # Set by stream.sh --compare-hls: `moq export hls` (started below, once the
+    # relay is up) serves the broadcast as HLS on this loopback port, and the
+    # dashboard server forwards /hls/ to it, so the browser gets it from the
+    # same origin as the page.
+    HLS_ARGS=()
+    if [ "${MOQ_LAB_COMPARE_HLS:-}" = true ]; then
+        HLS_PORT=4441
+        HLS_ARGS=(--hls-port "$HLS_PORT")
+    fi
     # Not in the cleanup traps below: it lives as long as the container, and the
     # container's --init reaps it when this script exits.
     node /usr/local/bin/dashboard/server/server.mjs \
         --port "$DASHBOARD_PORT" --relay-port "$PORT" --broadcast "$BROADCAST" \
         --mode "$DASHBOARD_MODE" --abr-ladder "$ABR_LADDER" \
         --relay-internal "$RELAY_INTERNAL" \
-        --log-file "$DASHBOARD_LOG" --ingest-file "$MOQ_LAB_INGEST_CLOCK" &
+        --log-file "$DASHBOARD_LOG" --ingest-file "$MOQ_LAB_INGEST_CLOCK" \
+        ${HLS_ARGS[@]+"${HLS_ARGS[@]}"} &
 fi
 
 # Set by stream.sh --source: $INPUT is then an http(s) URL to an MP4, HLS, or
@@ -293,6 +303,16 @@ if { [ "$SSAI" = true ] || [ "$SGAI" = true ]; } && [ -n "$PREP_PID" ]; then
     # publish (via `podman exec`) at the start of each ad break, referencing this file, so it
     # must exist first.
     [ "$SGAI" = true ] && echo "SGAI: ad file ready" >&2
+fi
+
+# MoQ -> HLS bridge for the dashboard's "MoQ vs HLS" view. It is a normal MoQ
+# subscriber of the relay: it turns each group (one GOP) into one HLS segment and
+# writes EXT-X-PROGRAM-DATE-TIME from the catalog's clock, which the dashboard
+# uses for the HLS latency. Like the dashboard server, it lives as long as the
+# container.
+if [ -n "${HLS_PORT:-}" ]; then
+    moq --connect "$RELAY_URL" --broadcast "$BROADCAST" export hls --listen "127.0.0.1:${HLS_PORT}" &
+    echo "HLS: serving '$BROADCAST' at /hls/${BROADCAST}/master.m3u8 on the dashboard." >&2
 fi
 
 # Publishes the (looped) content video as a single MoQ broadcast. Shared by the

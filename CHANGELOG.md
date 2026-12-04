@@ -23,6 +23,18 @@ any breaking changes worth flagging for the next person to bump.
   stays the same. New endpoints `GET /api/relay` and
   `POST /api/relay/viewers`. The CI job `smoke-test-podman-dashboard` checks
   both, and `test/relay-metrics.test.mjs` tests the Prometheus parser.
+- MoQ vs HLS: `stream.sh --dashboard --compare-hls` plays the same live
+  stream over MoQ and over HLS side by side in the dashboard, with a big
+  latency number under each and "HLS is N× slower". The HLS copy comes from
+  moq-cli's own `moq export hls` (the MoQ -> HLS bridge), on the container's
+  loopback; the dashboard server forwards it under `/hls/` (same origin), and
+  `/api/config` gives its URL as `hls`. The HLS player is hls.js (new
+  dependency, loaded only in this view) with default settings: plain HLS,
+  not LL-HLS. The HLS latency is wall clock minus `EXT-X-PROGRAM-DATE-TIME`
+  of the frame on screen, with the same clock corrections as the MoQ number.
+  Base stream only: refused with the ad modes. New CI job
+  `smoke-test-podman-compare-hls` and unit tests in
+  `test/compare-hls.test.mjs`. See README, "MoQ vs HLS".
 - Unit tests in `test/`, run with `node --test` (or `pnpm test`). They check
   the pure modules: the SCTE-35 encoder, fMP4 parsing, MOQ URLs, Event
   Timeline records, the ingest clock, the netem filters, and the dashboard's
@@ -214,6 +226,11 @@ any breaking changes worth flagging for the next person to bump.
   against real binaries after the bump.
 
 ### Fixed
+- Dashboard: the end-to-end latency could stay at "—" for the whole session.
+  The server sends the ingest clock once when the page connects, and after
+  that only when it changes, which soon stops. When that first sample came
+  before `/api/config`, it was lost. The page now keeps it and gives it to
+  the monitor when the monitor starts.
 - CI works again on `ubuntu-latest`, which is now Ubuntu 26.04 with a newer
   Podman. Its port forwarder (pasta) can send a connection to the container
   over IPv6. The dashboard server listened on `0.0.0.0` only, so it reset

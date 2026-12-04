@@ -2,7 +2,7 @@
 # Usage: stream.sh [name] [--source URL] [--abr-ladder] [--port N] [--ssai-mode] [--ad-break-every N]
 #                   [--csai-mode] [--ad-break-length N]
 #                   [--sgai-mode] [--auth] [--auth-key FILE]
-#                   [--dashboard] [--dashboard-port N] [--netem PROFILE]
+#                   [--dashboard] [--dashboard-port N] [--compare-hls] [--netem PROFILE]
 #
 # --source URL         Stream from an http(s) URL -- an MP4 file, an HLS playlist
 #                      (.m3u8), or a DASH manifest (.mpd), on demand or live --
@@ -35,6 +35,10 @@
 # --dashboard          Also serve the real-time monitoring web UI (dashboard/) from the
 #                      container, on http://localhost:8080. See README.md "Dashboard".
 # --dashboard-port N   Like --dashboard, on port N instead of 8080.
+# --compare-hls        With --dashboard: also serve the same stream as HLS (with
+#                      `moq export hls`) and play MoQ and HLS side by side in the
+#                      dashboard, each with its latency. Not with the ad modes.
+#                      See README.md "MoQ vs HLS".
 # --netem PROFILE      Shape the network between the relay and its viewers: mobile,
 #                      lossy, congested, satellite, or off (see lib/netem.mjs). With
 #                      --dashboard, you can switch profiles there while the stream runs.
@@ -69,6 +73,7 @@ AUTH=false
 AUTH_KEY_FILE=""
 DASHBOARD=false
 DASHBOARD_PORT=8080
+COMPARE_HLS=false
 NETEM=""
 
 while [ $# -gt 0 ]; do
@@ -87,6 +92,7 @@ while [ $# -gt 0 ]; do
         --auth-key) AUTH=true; AUTH_KEY_FILE="$2"; shift 2 ;;
         --dashboard) DASHBOARD=true; shift ;;
         --dashboard-port) DASHBOARD=true; DASHBOARD_PORT="$2"; shift 2 ;;
+        --compare-hls) COMPARE_HLS=true; shift ;;
         --source) SOURCE="$2"; shift 2 ;;
         --netem) NETEM="$2"; shift 2 ;;
         *) NAME="$1"; NAME_SET=true; shift ;;
@@ -148,6 +154,20 @@ fi
 if [ -n "$NETEM" ] && ! [[ "$NETEM" =~ ^[a-z]+$ ]]; then
     echo "--netem: expected a profile name (mobile, lossy, congested, satellite, off), got '$NETEM'." >&2
     exit 1
+fi
+
+# The HLS view lives in the dashboard. The ad modes are left out: SSAI restarts
+# its pipeline, CSAI publishes a separate SCTE-35 track, and SGAI switches between
+# broadcasts, so an HLS copy of one broadcast would not compare like for like.
+if [ "$COMPARE_HLS" = true ]; then
+    if [ "$DASHBOARD" != true ]; then
+        echo "--compare-hls needs --dashboard: the side-by-side view is in the dashboard." >&2
+        exit 1
+    fi
+    if [ "$MODES_ON" -gt 0 ]; then
+        echo "--compare-hls only works with the base stream (no --ssai-mode, --csai-mode, or --sgai-mode)." >&2
+        exit 1
+    fi
 fi
 
 if [ "$DASHBOARD" = true ] && [ "$DASHBOARD_PORT" = "$PORT" ]; then
@@ -280,6 +300,7 @@ DASHBOARD_ARGS=()
 if [ "$DASHBOARD" = true ]; then
     DASHBOARD_ARGS=(-e "MOQ_LAB_DASHBOARD_PORT=$DASHBOARD_PORT" -p "$DASHBOARD_PORT:$DASHBOARD_PORT/tcp")
     [ "$AUTH" = true ] && DASHBOARD_ARGS+=(-e "MOQ_LAB_VIEWER_JWT=$VIEWER_JWT")
+    [ "$COMPARE_HLS" = true ] && DASHBOARD_ARGS+=(-e "MOQ_LAB_COMPARE_HLS=true")
     echo "Dashboard: http://localhost:${DASHBOARD_PORT} (live once the container is up)" >&2
 fi
 

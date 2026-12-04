@@ -518,6 +518,78 @@ jobs:
           wait_relay 'r.viewers === 0 && r.subscribers === 0'
           podman rm -f ci-dashboard
 
+  # stream.sh --dashboard --compare-hls: `moq export hls` serves the same broadcast
+  # as HLS, and the dashboard server forwards it under /hls/. The playlist must be
+  # served and keep getting new segments.
+  smoke-test-podman-compare-hls:
+    needs: smoke-test-podman-build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-image
+          path: /tmp
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-assets
+          path: assets
+
+      - name: Load the sandbox image
+        run: gunzip -c /tmp/moq-lab-image.tar.gz | podman load
+
+      - name: Smoke test -- MoQ vs HLS
+        run: |
+          podman run -d --name ci-compare-hls --init \
+            -e MOQ_LAB_DASHBOARD_PORT=18080 -e MOQ_LAB_COMPARE_HLS=true -p 18080:18080/tcp \
+            -v "$PWD/assets/ci-test.mp4:/media/input.mp4:ro" \
+            -p 15443:15443/udp -p 15443:15443/tcp \
+            moq-lab /media/input.mp4 ci-test.hang false 15443 false 30 false 6
+
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:18080/api/config -o /tmp/config.json
+          node -e "
+            const c = JSON.parse(require('fs').readFileSync('/tmp/config.json'));
+            if (c.hls !== '/hls/ci-test.hang/master.m3u8') throw new Error('unexpected hls in /api/config: ' + JSON.stringify(c));
+          "
+
+          # The playlists only exist once the broadcast is live and has a first segment.
+          base=http://localhost:18080/hls/ci-test.hang
+          ok=false
+          for _ in $(seq 1 30); do
+            video=$(curl -sf "$base/master.m3u8" 2>/dev/null | grep -m1 '^video/' || true)
+            if [ -n "$video" ] && curl -sf "$base/$video" 2>/dev/null | grep -q '^seg/'; then
+              ok=true; break
+            fi
+            sleep 1
+          done
+          if [ "$ok" != true ]; then
+            echo "HLS playlist never listed a segment"; podman logs ci-compare-hls; exit 1
+          fi
+
+          curl -sf "$base/$video" -o /tmp/media-1.m3u8
+          cat /tmp/media-1.m3u8
+          grep -q '^#EXT-X-PROGRAM-DATE-TIME:' /tmp/media-1.m3u8 || { echo "no EXT-X-PROGRAM-DATE-TIME"; exit 1; }
+          first=$(grep '^seg/' /tmp/media-1.m3u8 | tail -1)
+          curl -sf "$base/${video%/*}/$first" -o /tmp/segment.m4s
+          [ -s /tmp/segment.m4s ] || { echo "empty segment $first"; exit 1; }
+
+          # The test clip has one keyframe every 6 s (one loop), so one segment every 6 s.
+          ok=false
+          for _ in $(seq 1 20); do
+            sleep 1
+            last=$(curl -sf "$base/$video" | grep '^seg/' | tail -1)
+            if [ "$last" != "$first" ]; then ok=true; break; fi
+          done
+          if [ "$ok" != true ]; then
+            echo "no new HLS segment after $first"; podman logs ci-compare-hls; exit 1
+          fi
+          echo "HLS segments: $first -> $last"
+          podman rm -f ci-compare-hls
+
   # Same base pipeline, with the relay started the way stream.sh --auth starts it:
   # only connections carrying a JWT signed with the key are accepted.
   smoke-test-podman-auth:
