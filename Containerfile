@@ -34,6 +34,16 @@ RUN corepack enable && pnpm install --frozen-lockfile
 COPY dashboard/ ./
 RUN pnpm build
 
+# Installs the npm packages of sgai/ (the root package.json, with the @moq/msf
+# patch applied). --prod leaves out the devDependencies, which only CI's
+# SCTE-35 check uses, so only the small runtime packages reach the image.
+FROM node:24-slim AS sgai
+
+WORKDIR /sgai
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/ ./patches/
+RUN corepack enable && pnpm install --prod --frozen-lockfile
+
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -46,6 +56,9 @@ COPY run-stream.sh /usr/local/bin/run-stream.sh
 COPY lib/ /usr/local/bin/lib/
 COPY ssai/ /usr/local/bin/ssai/
 COPY csai/ /usr/local/bin/csai/
+COPY sgai/ /usr/local/bin/sgai/
+# Next to sgai/ and lib/, so Node finds the packages from both folders.
+COPY --from=sgai /sgai/node_modules/ /usr/local/bin/node_modules/
 COPY dashboard/server/ /usr/local/bin/dashboard/server/
 COPY --from=dashboard /dashboard/dist/ /usr/local/bin/dashboard/dist/
 RUN chmod +x /usr/local/bin/run-stream.sh

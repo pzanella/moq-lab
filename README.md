@@ -5,7 +5,7 @@
 
 A local sandbox for spinning up MoQ (Media over QUIC) streams: single
 rendition or a full ABR ladder, with or without SSAI, CSAI, or SGAI
-ad-insertion — no tools needed beyond Podman (and Node.js, for SGAI only).
+ad-insertion — no tools needed beyond Podman.
 
 This repo is **self-contained**: it has no dependency on anything outside it
 (own `package.json`, own `pnpm-workspace.yaml`, own `assets/`).
@@ -36,22 +36,26 @@ moq-lab/
 ├── stream.sh              ← you run this
 ├── run-stream.sh          ← runs inside the container
 ├── Containerfile
-├── package.json           ← host-side Node deps, used only by sgai/
+├── package.json           ← npm deps of sgai/, installed into the image
 ├── pnpm-workspace.yaml    ← marks this repo as its own pnpm project
 ├── assets/                ← your local test videos (gitignored)
 ├── lib/                   ← shared helpers (logger, CLI arg parsing, fMP4 box parsing, MOQ URLs, --source probing)
 ├── ssai/                  ← Server-Side Ad Insertion (in-container proxy)
 ├── csai/                  ← CSAI SCTE-35 signaling (in-container proxy)
-├── sgai/                  ← Server-Guided Ad Insertion (host-side publisher)
+├── sgai/                  ← Server-Guided Ad Insertion (in-container publisher, debug subscriber)
 ├── test/                  ← unit tests for the pure modules (node --test)
 └── dashboard/             ← optional monitoring web UI (React + Vite), built into the image
 ```
 
-`ssai/` and `csai/` run **inside** the Podman image (copied in by the
-`Containerfile`) — they're pure Node with no npm dependencies. `sgai/` runs on
-**your host**, outside Podman, and is the only part of this sandbox with
-external dependencies (`@moq/net`, `@moq/msf`, `ws`, `zod` — installed via
-this repo's own `package.json`).
+`ssai/`, `csai/`, and `sgai/` all run **inside** the Podman image (copied in
+by the `Containerfile`). `ssai/` and `csai/` are pure Node with no npm
+dependencies. `sgai/` is the only part with external dependencies
+(`@moq/net`, `@moq/msf`, `ws`, `zod`, declared in this repo's own
+`package.json`): the `Containerfile` installs them in a separate stage, with
+`patches/@moq__msf.patch` applied, and copies only the runtime packages into
+the image (about 14 MB). You only need Node.js on your host if you want to
+run `sgai/debug-subscriber.mjs` (see [section 7](#7-sgai-event-timeline-signaling))
+or edit the code (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 `dashboard/` is its own pnpm project with its own `package.json`. You never
 need to install it yourself: the `Containerfile` builds it in a separate
@@ -118,14 +122,11 @@ server signals the opportunity, but doesn't splice anything. See [section
   [WSL2](https://learn.microsoft.com/windows/wsl/install), where Podman and
   this repo both behave exactly as they do on Linux (untested by this repo's
   CI, which only runs on Linux).
-- For `--sgai-mode` only: Node.js >=20 (its host-side signaling script runs
-  outside Podman). `stream.sh` runs `pnpm install` for you automatically when
-  you pass `--sgai-mode` (a no-op in well under a second once already up to
-  date) — this also applies `patches/@moq__msf.patch`, a one-line fix for a
-  missing `.js` extension in `@moq/msf`'s own ESM export map (an upstream
-  packaging bug, not something this repo's code needs). `pnpm` itself ships
-  with Node.js >=16.9 via `corepack`, which `stream.sh` also enables
-  automatically if needed.
+
+That's all, for every mode. Node.js, ffmpeg, and the npm packages that
+`--sgai-mode` uses are all in the image. Node.js on your host is only needed
+to run the optional `sgai/debug-subscriber.mjs` (section 7) or to work on the
+code.
 
 ---
 
@@ -273,9 +274,8 @@ act on. See [section 6](#6-csai-scte-35-signaling) for details.
 
 ### SGAI: Event Timeline signaling
 
-Requires `assets/ad.mp4` to exist. `stream.sh` runs `pnpm install` for you
-automatically the first time you pass `--sgai-mode` — see [section
-7](#7-sgai-event-timeline-signaling) for details.
+Requires `assets/ad.mp4` to exist. Everything runs in the container — see
+[section 7](#7-sgai-event-timeline-signaling) for details.
 
 ```bash
 # SGAI with default settings (a break every 30s; ad break length is
@@ -645,19 +645,22 @@ encoding (contrast with CSAI, section 6): the records are already
 decoded JSON.
 
 This is the only mode with npm dependencies — declared in this repo's own
-`package.json` (see "Project layout" above), even though only `sgai/*.mjs`
-imports any of it today. `stream.sh` runs `pnpm install` automatically the
-first time you pass `--sgai-mode`; nothing to do by hand.
+`package.json` (see "Project layout" above). The `Containerfile` installs
+them into the image, so there is nothing to install on your host.
 
 ### What runs where
 
-- **Inside Podman** (`run-stream.sh`, same container as always): content is
-  published continuously to `<name>.hang` / `<name>.multi.hang`, exactly like
-  the base pipeline. The ad is *not* published continuously — only the ad
-  file is normalized to the content's profile and left on disk
+Everything runs in the same container as always, started by `run-stream.sh`:
+
+- **Content**: published continuously to `<name>.hang` / `<name>.multi.hang`,
+  exactly like the base pipeline. The ad is *not* published continuously —
+  only the ad file is normalized to the content's profile and left on disk
   (`/tmp/ad_normalized.mp4`) for the Ad Decisioning Publisher below to
   trigger on demand.
-- **On your host** (not in Podman): `sgai/ad-decisioning-publisher.mjs`
+- **Signaling**: once the ad file is ready, `run-stream.sh` starts
+  `sgai/ad-decisioning-publisher.mjs` in the background. Its log goes to the
+  same output as the rest of the container, so you see it in your terminal
+  and, with `--dashboard`, in the dashboard's log view. It
   connects to the relay as a third, independent MoQ publisher and emits
   `org.scte.scte35.v1`-shaped Event Timeline JSON records (built by
   `sgai/event-timeline.mjs`) on a broadcast named `<name>-events`, on a
@@ -669,9 +672,9 @@ first time you pass `--sgai-mode`; nothing to do by hand.
   catalog with two tracks: `events` (`packaging: "eventtimeline"`) and
   `mediatime` (`packaging: "mediatimeline"`, see below) — not hand-rolled
   JSON. `events` declares `depends: ["mediatime"]`, a real co-published track.
-  At the start of every ad break, this same script also `podman exec`s a
-  fresh, single-shot `ffmpeg | moq import fmp4` of the normalized ad into the
-  sandbox container, from the ad's own frame 0 — there is no
+  At the start of every ad break, this same script also starts a fresh,
+  single-shot `ffmpeg | moq import fmp4` of the normalized ad (two local
+  processes, see `sgai/ad-publish.mjs`), from the ad's own frame 0 — there is no
   continuously-looping ad stream to land mid-file on. Each ad break publishes
   under its own unique broadcast name (`<name>-ad-0.hang`, `<name>-ad-1.hang`,
   ...) rather than reusing one name across a kill+restart, since a relay may
@@ -679,8 +682,9 @@ first time you pass `--sgai-mode`; nothing to do by hand.
   same-named replacement to be routed to correctly. The name is carried to a
   subscriber in the record's `segmentation_upid_uri` field.
   `sgai/transport.mjs` holds the Node-specific relay connection workarounds
-  (no native WebTransport, self-signed cert, `Promise.withResolvers` polyfill)
-  shared by this script and the debug subscriber below.
+  (no native WebTransport, self-signed cert, `Promise.withResolvers` and
+  `crypto` polyfills for the image's Node 18) shared by this script and the
+  debug subscriber below.
 
 The four records emitted per ad break, in order: `Ad Start` (carries the
 per-break ad broadcast name), `Placement Opportunity Start`, `Ad End`,
@@ -772,7 +776,9 @@ kill+restart, not personalization) — the two combine freely.
 
 ### Inspect it in isolation
 
-No browser or player needed — three terminals:
+No browser or player needed — three terminals. The debug subscriber in step
+3 runs on your host, so it needs Node.js >=20 and a `pnpm install` in this
+repo first (it is a debug tool; the stream itself doesn't need it):
 
 ```bash
 # 1. Confirm the content and events broadcasts are announced (the ad broadcast only
@@ -1127,10 +1133,11 @@ them by name.
 What is shaped:
 
 - Only what the relay sends to its viewers: players, the dashboard page's
-  MoQ sessions, and the host-side SGAI scripts. So the delay is one way: the
+  MoQ sessions, and `sgai/debug-subscriber.mjs`. So the delay is one way: the
   RTT goes up by the delay, not by twice the delay.
-- Not the ingest pipeline: `moq import` talks to the relay over
-  `localhost` inside the container.
+- Not the ingest pipeline: `moq import` (and, with `--sgai-mode`, the Ad
+  Decisioning Publisher) talks to the relay over `localhost` inside the
+  container.
 - Not the dashboard's own HTTP API: it measures the clock offset between
   your machine and the container, which needs the same delay both ways.
 
@@ -1152,9 +1159,6 @@ Good to know:
 
 ### Limitations
 
-- With `--sgai-mode`, the Ad Decisioning Publisher runs on your host, not
-  in the container. Its logs stay in your terminal, not in the dashboard's
-  log view.
 - Browsers differ in what WebTransport reports. Packet loss and the
   QUIC-level bitrate need `getStats()`; without it they show "—" or fall back
   to the payload bitrate. The tile says which source it is using. RTT falls
@@ -1243,11 +1247,10 @@ This can happen if the ad file has a very different frame rate or resolution
 and the normalization step did not run successfully. Check the Podman logs for
 `SSAI: normalizing ad...` and for any ffmpeg error messages.
 
-**`--sgai-mode` fails with a module-not-found error**
-`stream.sh` runs `pnpm install` for you automatically, but if you're invoking
-a script under `sgai/` directly (bypassing `stream.sh`), run `pnpm install`
-yourself first — `sgai/*.mjs` depends on `@moq/net`, `@moq/msf`, `ws`, and
-`zod`, declared in this repo's own `package.json`.
+**`sgai/debug-subscriber.mjs` fails with a module-not-found error**
+Run `pnpm install` in this repo first: `sgai/*.mjs` depends on `@moq/net`,
+`@moq/msf`, `ws`, and `zod`, declared in this repo's own `package.json`.
+`--sgai-mode` itself doesn't need this: the image has its own copy.
 
 **Port already in use**
 Another process is using port 4443. Pass a different port with `--port N`,

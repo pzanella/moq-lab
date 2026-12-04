@@ -15,9 +15,9 @@
 #                      cues (default: 6). No ad video is interleaved -- the client
 #                      decides what to do with the cues.
 # --sgai-mode          Server-Guided Ad Insertion: content and ad are published as
-#                      independent MoQ broadcasts, and a host-side Node process
-#                      publishes SCTE-35-shaped Event Timeline signaling on a third
-#                      broadcast. See README.md section 7. The ad break's own length is
+#                      independent MoQ broadcasts, and a Node process in the
+#                      container publishes SCTE-35-shaped Event Timeline signaling
+#                      on a third broadcast. See README.md section 7. The ad break's own length is
 #                      always assets/ad.mp4's real duration (auto-detected via ffprobe,
 #                      minus a small pipeline-latency margin) -- to test a different ad
 #                      break length, use a different ad.mp4.
@@ -176,8 +176,7 @@ if [ "$DASHBOARD" = true ] && [ "$DASHBOARD_PORT" = "$PORT" ]; then
 fi
 
 # This whole project is self-contained -- MOQ_DIR is the only path this
-# script needs to find everything else (assets, Containerfile, the host-side
-# SGAI publisher).
+# script needs to find everything else (assets, Containerfile).
 MOQ_DIR="$(cd "$(dirname "$0")" && pwd)"
 INPUT="$MOQ_DIR/assets/$NAME.mp4"
 AD_INPUT="$MOQ_DIR/assets/ad.mp4"
@@ -195,39 +194,6 @@ fi
 if [ "$SGAI" = true ] && [ ! -f "$AD_INPUT" ]; then
     warn "$AD_INPUT not found. SGAI disabled; streaming content only."
     SGAI=false
-fi
-
-if [ "$SGAI" = true ]; then
-    SGAI_AD_REAL_LENGTH=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$AD_INPUT")
-    # ad-decisioning-publisher.mjs launches a fresh, single-shot ad publish exactly when
-    # each ad break starts (see its --container-name/--ad-file), so the ad always plays
-    # from its own frame 0 -- there's no continuously-looping ffmpeg process to drift out
-    # of sync with. This margin only covers encode/publish/decode pipeline latency at the
-    # tail end, so the AD_END signal doesn't arrive a beat after the ad's last frame
-    # already landed (which would freeze on that last frame for a moment).
-    # LC_NUMERIC=C: awk's output formatting otherwise follows the shell's locale (e.g. a
-    # comma decimal separator under it_IT), which Node's Number() then fails to parse.
-    SGAI_AD_BREAK_LENGTH=$(LC_NUMERIC=C awk -v d="$SGAI_AD_REAL_LENGTH" 'BEGIN { v = d - 0.5; if (v < 1) v = 1; print v }')
-    echo "Ad break length: assets/ad.mp4 is ${SGAI_AD_REAL_LENGTH}s, using ${SGAI_AD_BREAK_LENGTH}s" >&2
-
-    # --sgai-mode's Ad Decisioning Publisher is host-side Node, not something the container
-    # provides -- Node itself has to already be installed (can't be bootstrapped from a shell
-    # script the way the pnpm dependency graph below can), but pnpm install is safe to run on
-    # every invocation: it's a no-op in well under a second once node_modules already matches
-    # pnpm-lock.yaml, so this doesn't meaningfully slow down a stream that was already set up.
-    if ! command -v node >/dev/null 2>&1; then
-        echo "Node.js >=20 is required for --sgai-mode (its host-side signaling script runs outside Podman). Install it and try again." >&2
-        exit 1
-    fi
-    if ! command -v pnpm >/dev/null 2>&1; then
-        if ! command -v corepack >/dev/null 2>&1; then
-            echo "pnpm is required for --sgai-mode. It ships with Node.js >=16.9 via corepack -- install Node.js >=20 and try again." >&2
-            exit 1
-        fi
-        corepack enable
-    fi
-    echo "Installing sgai/'s host-side Node dependencies (pnpm install)..." >&2
-    (cd "$MOQ_DIR" && pnpm install)
 fi
 
 if ! command -v podman >/dev/null 2>&1; then
@@ -274,7 +240,6 @@ EVENTS_BROADCAST="$NAME-events"
 
 # Made with the image's own `moq auth`, so the host needs no extra tools. run-stream.sh
 # gets the key and a publish token through the environment. `**` grants every path.
-JWT_QUERY=""
 AUTH_ARGS=()
 if [ "$AUTH" = true ]; then
     moq_cli() { podman run --rm -i --entrypoint moq "$IMAGE" "$@"; }
@@ -286,7 +251,6 @@ if [ "$AUTH" = true ]; then
     PUBLISH_JWT=$(printf '%s' "$AUTH_KEY" | moq_cli auth sign --key - --publish '**' --subscribe '**')
     VIEWER_JWT=$(printf '%s' "$AUTH_KEY" | moq_cli auth sign --key - --subscribe '**' \
         --expires "$(( $(date +%s) + 86400 ))")
-    JWT_QUERY="?jwt=$PUBLISH_JWT"
     AUTH_ARGS=(-e "MOQ_LAB_AUTH_KEY=$AUTH_KEY" -e "MOQ_LAB_JWT=$PUBLISH_JWT")
 
     echo "Auth enabled: the relay only accepts connections with a valid JWT." >&2
@@ -323,57 +287,9 @@ if [ "$SSAI" = true ] || [ "$SGAI" = true ]; then
     CONTAINER_VOLUMES+=(-v "$AD_INPUT:/media/ad.mp4:ro")
 fi
 
-if [ "$SGAI" = true ]; then
-    podman run --name "$CONTAINER_NAME" --rm -d --init \
-        ${CONTAINER_VOLUMES[@]+"${CONTAINER_VOLUMES[@]}"} ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} ${DASHBOARD_ARGS[@]+"${DASHBOARD_ARGS[@]}"} ${NETEM_ARGS[@]+"${NETEM_ARGS[@]}"} \
-        -p "$PORT:$PORT/udp" -p "$PORT:$PORT/tcp" \
-        "$IMAGE" "$CONTAINER_INPUT" "$BROADCAST" "$ABR_LADDER" "$PORT" "$SSAI" "$AD_BREAK_EVERY" "$CSAI" "$AD_BREAK_LENGTH" "$SGAI" "$AD_BROADCAST" \
-        >/dev/null
-    CONTAINER_LOG="/tmp/moq-lab-$$.log"
-    podman logs -f "$CONTAINER_NAME" > >(tee "$CONTAINER_LOG" >&2) 2>&1 &
-    LOGS_PID=$!
-    trap 'kill "$LOGS_PID" 2>/dev/null || true; rm -f "$CONTAINER_LOG"; cleanup' EXIT
-
-    echo "Waiting for relay HTTP API on the host..." >&2
-    until curl -sf "http://localhost:${PORT}/announced${JWT_QUERY}" > /dev/null 2>&1; do
-        sleep 0.5
-    done
-
-    # Relay being reachable isn't a reliable proxy for "the normalized ad file is ready" -- ad
-    # normalization and container startup take a variable amount of time. The Ad Decisioning
-    # Publisher launches its own fresh ad publish process (via `podman exec`) inside the
-    # container at the start of each ad break, so the normalized file must exist first. Wait
-    # for run-stream.sh's own marker (tee'd into $CONTAINER_LOG above) rather than guessing.
-    echo "Waiting for the ad file to be ready..." >&2
-    until grep -q "SGAI: ad file ready" "$CONTAINER_LOG" 2>/dev/null; do
-        sleep 0.1
-    done
-
-    echo "Relay ready. Starting Ad Decisioning Publisher (events broadcast: $EVENTS_BROADCAST)..." >&2
-    # Note: http:// (not https://) — the relay's web.http listener that speaks
-    # WebSocket/qmux is plain HTTP; TLS only applies to its native QUIC/WebTransport
-    # listener, which Node can't use (no WebTransport support). See README section 7.
-    AD_DECISIONING_ARGS=(
-        --url "http://localhost:${PORT}/${JWT_QUERY}"
-        --content-broadcast "$BROADCAST"
-        --ad-broadcast "$AD_BROADCAST"
-        --events-broadcast "$EVENTS_BROADCAST"
-        --ad-break-every "$AD_BREAK_EVERY"
-        --ad-break-length "$SGAI_AD_BREAK_LENGTH"
-        --container-name "$CONTAINER_NAME"
-        --relay-port "$PORT"
-        --ad-file "/tmp/ad_normalized.mp4"
-    )
-    [ -n "$BLACKOUT_AT" ] && AD_DECISIONING_ARGS+=(--blackout-at "$BLACKOUT_AT" --blackout-length "$BLACKOUT_LENGTH")
-    [ "$PERSONALIZED_ADS" = true ] && AD_DECISIONING_ARGS+=(--upid-token-template true)
-
-    node "$MOQ_DIR/sgai/ad-decisioning-publisher.mjs" "${AD_DECISIONING_ARGS[@]}"
-else
-    # "false" "" fill run-stream.sh's SGAI/AD_BROADCAST positions (unused here) so
-    # BLACKOUT_AT/BLACKOUT_LENGTH land in its CSAI blackout positions after them.
-    podman run --name "$CONTAINER_NAME" --rm -it --init \
-        ${CONTAINER_VOLUMES[@]+"${CONTAINER_VOLUMES[@]}"} ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} ${DASHBOARD_ARGS[@]+"${DASHBOARD_ARGS[@]}"} ${NETEM_ARGS[@]+"${NETEM_ARGS[@]}"} \
-        -p "$PORT:$PORT/udp" -p "$PORT:$PORT/tcp" \
-        "$IMAGE" "$CONTAINER_INPUT" "$BROADCAST" "$ABR_LADDER" "$PORT" "$SSAI" "$AD_BREAK_EVERY" "$CSAI" "$AD_BREAK_LENGTH" \
-        false "" "$BLACKOUT_AT" "$BLACKOUT_LENGTH"
-fi
+# Positions 9-15 of run-stream.sh are only read by the ad mode they belong to.
+podman run --name "$CONTAINER_NAME" --rm -it --init \
+    ${CONTAINER_VOLUMES[@]+"${CONTAINER_VOLUMES[@]}"} ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} ${DASHBOARD_ARGS[@]+"${DASHBOARD_ARGS[@]}"} ${NETEM_ARGS[@]+"${NETEM_ARGS[@]}"} \
+    -p "$PORT:$PORT/udp" -p "$PORT:$PORT/tcp" \
+    "$IMAGE" "$CONTAINER_INPUT" "$BROADCAST" "$ABR_LADDER" "$PORT" "$SSAI" "$AD_BREAK_EVERY" "$CSAI" "$AD_BREAK_LENGTH" \
+    "$SGAI" "$AD_BROADCAST" "$BLACKOUT_AT" "$BLACKOUT_LENGTH" "" "$PERSONALIZED_ADS" "$EVENTS_BROADCAST"

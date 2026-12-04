@@ -14,15 +14,15 @@ README in sync with what the code actually does.
 - **Linux or macOS.** `stream.sh`/`run-stream.sh` are bash, with no native
   Windows support; on Windows, work inside WSL2, where this repo behaves the
   same as on Linux. CI only runs on Linux (`ubuntu-26.04`, pinned on purpose).
-- Node.js >=20 — only needed if you're touching `sgai/` or `lib/`, or running
-  `--sgai-mode`. `pnpm` itself ships via `corepack` (bundled with Node.js
-  >=16.9); `stream.sh` runs `pnpm install` for you automatically the first
-  time you pass `--sgai-mode` (this also applies `patches/@moq__msf.patch`,
-  an upstream packaging fix — nothing to do manually). If you're editing
-  `sgai/`/`lib/` without running `stream.sh` (e.g. for your editor's
-  IntelliSense), run `pnpm install` yourself once.
-- No other host dependencies. `ffmpeg`, `moq`, and `moq-relay` all live inside
-  the Podman image built by `stream.sh`.
+- Node.js >=20 — only needed to edit the code: to run the unit tests, the
+  CI checks, `sgai/debug-subscriber.mjs`, or to get your editor's
+  IntelliSense. Run `pnpm install` once (`pnpm` ships via `corepack`, bundled
+  with Node.js); this also applies `patches/@moq__msf.patch`, an upstream
+  packaging fix. Running the sandbox, in any mode, never needs Node.js on
+  your host.
+- No other host dependencies. `ffmpeg`, `moq`, `moq-relay`, Node.js, and the
+  npm packages of `sgai/` all live inside the Podman image built by
+  `stream.sh`.
 
 Try the sandbox before changing it, so you have a baseline to compare against:
 
@@ -31,15 +31,15 @@ Try the sandbox before changing it, so you have a baseline to compare against:
 ./stream.sh bbb --abr-ladder       # ABR ladder
 ./stream.sh bbb --ssai-mode        # requires assets/ad.mp4
 ./stream.sh bbb --csai-mode
-./stream.sh bbb --sgai-mode        # requires assets/ad.mp4; pnpm install runs automatically
+./stream.sh bbb --sgai-mode        # requires assets/ad.mp4
 ./stream.sh --source https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8   # HLS from a URL
 ```
 
 ## Project layout
 
 See [README.md](README.md#project-layout) for the full breakdown of what runs
-inside Podman (`run-stream.sh`, `lib/`, `ssai/`, `csai/`) versus on the host
-(`stream.sh`, `sgai/`). `dashboard/` is the exception to the no-build-step
+inside Podman (`run-stream.sh`, `lib/`, `ssai/`, `csai/`, `sgai/`) versus on
+the host (`stream.sh`, and the optional `sgai/debug-subscriber.mjs`). `dashboard/` is the exception to the no-build-step
 rule below: it's a React + Vite app with its own `package.json`, built in
 its own `Containerfile` stage. Its container-side half
 (`dashboard/server/`) is plain `.mjs` like everything else.
@@ -56,7 +56,9 @@ its own `Containerfile` stage. Its container-side half
   constraint, a protocol detail) — see the existing files for the tone to
   match. Don't add comments that restate what the next line does.
 - **No new dependencies without a reason.** `sgai/`'s `package.json` is
-  intentionally minimal (`@moq/net`, `@moq/msf`, `ws`, `zod`). If a change
+  intentionally minimal (`@moq/net`, `@moq/msf`, `ws`, `zod`). Its
+  `dependencies` are copied into the image, so each one makes the image
+  bigger; tools only CI or tests need go in `devDependencies`. If a change
   needs a new package, explain why in the PR description.
 - **Bump pinned versions together.** `moq-cli`/`moq-relay` (`Containerfile`) and
   `@moq/net`/`@moq/msf` (`package.json`, and `@moq/net` again in
@@ -98,7 +100,8 @@ CI also runs a set of smoke tests end to end on every push/PR (see
 `ad-decisioning-publisher.mjs` against a real relay and checks the Event
 Timeline, blackout, and `%token%` templating a subscriber receives (no
 Podman, so no real content broadcast — the Media Timeline needs one, see
-below). It also checks that no event is lost between the publisher and the
+below; the ad publishes fail on purpose, which checks that this doesn't stop
+the signaling). It also checks that no event is lost between the publisher and the
 subscriber (`sgai/event-delivery.ci-check.mjs`). `smoke-test-podman-build` builds the actual sandbox image and the
 synthetic test clip once, sharing both via artifacts with one job per
 pipeline mode (`smoke-test-podman-base`, `-auth`, `-netem`, `-ssai`, `-ssai-abr`,

@@ -1,17 +1,13 @@
 # Keeps the build context small: only Containerfile, run-stream.sh, lib/, ssai/,
-# csai/, and dashboard/ (sources, built in their own stage) actually get COPYed
-# into the image (see Containerfile). Everything else here is either host-only
-# (sgai/, stream.sh) or not needed at all in the image (assets, docs, the host
-# Node project's own install artifacts, a local dashboard build).
+# csai/, sgai/, the root package.json/lockfile/patches (installed in their own
+# stage), and dashboard/ (sources, built in their own stage) get COPYed into
+# the image (see Containerfile). Everything else here is either host-only
+# (stream.sh) or not needed at all in the image (assets, docs, local install
+# artifacts, a local dashboard build).
 node_modules/
 dashboard/node_modules/
 dashboard/dist/
-sgai/
 assets/
-patches/
 .git/
 README.md
-package.json
-pnpm-lock.yaml
-pnpm-workspace.yaml
 stream.sh

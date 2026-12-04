@@ -21,9 +21,12 @@ CSAI="${7:-false}"
 AD_BREAK_LENGTH="${8:-6}"
 SGAI="${9:-false}"
 AD_BROADCAST="${10:-}"
-CSAI_BLACKOUT_AT="${11:-}"
-CSAI_BLACKOUT_LENGTH="${12:-10}"
-CSAI_BLACKOUT_ALT_UPID="${13:-}"
+# The blackout demo is shared by CSAI and SGAI.
+BLACKOUT_AT="${11:-}"
+BLACKOUT_LENGTH="${12:-10}"
+BLACKOUT_ALT_UPID="${13:-}"
+PERSONALIZED_ADS="${14:-false}"
+EVENTS_BROADCAST="${15:-}"
 AD="/media/ad.mp4"
 
 # Set by stream.sh --auth/--auth-key. With a key, the relay (HTTP API included) only
@@ -195,7 +198,7 @@ ABR_LADDER_ENCODE_ARGS=(
 # and from the base fmp4 stream below, so it's handled entirely on its own
 # before either of those, leaving both untouched.
 if [ "$CSAI" = true ]; then
-    echo "Starting relay on https://localhost:$PORT (broadcast=$BROADCAST, abr-ladder=$ABR_LADDER, csai=true, ad-break-every=$AD_BREAK_EVERY, ad-break-length=$AD_BREAK_LENGTH, blackout-at=${CSAI_BLACKOUT_AT:-off})" >&2
+    echo "Starting relay on https://localhost:$PORT (broadcast=$BROADCAST, abr-ladder=$ABR_LADDER, csai=true, ad-break-every=$AD_BREAK_EVERY, ad-break-length=$AD_BREAK_LENGTH, blackout-at=${BLACKOUT_AT:-off})" >&2
 
     write_relay_config
     moq-relay /tmp/relay.toml &
@@ -230,7 +233,7 @@ if [ "$CSAI" = true ]; then
         "${CSAI_FFMPEG_ARGS[@]}" \
         -f mpegts - |
         node /usr/local/bin/csai/ts-injector.mjs "$AD_BREAK_EVERY" "$AD_BREAK_LENGTH" \
-            "$CSAI_BLACKOUT_AT" "$CSAI_BLACKOUT_LENGTH" "$CSAI_BLACKOUT_ALT_UPID" |
+            "$BLACKOUT_AT" "$BLACKOUT_LENGTH" "$BLACKOUT_ALT_UPID" |
         moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import ts
 
     echo "Source ended." >&2
@@ -251,6 +254,7 @@ fi
 # The concat filter breaks if the inputs have different formats. Run in background to hide the cost.
 NORM_AD=/tmp/ad_normalized.mp4
 PREP_PID=""
+SGAI_PID=""
 if [ "$SSAI" = true ] || [ "$SGAI" = true ]; then
     # Usage: probe_stream STREAM ENTRIES FORMAT. Keeps the first non-empty line:
     # an HLS ladder (--source) lists each stream again under its program.
@@ -282,6 +286,7 @@ RELAY_PID=$!
 cleanup() {
     kill "$RELAY_PID" 2>/dev/null || true
     [ -n "$PREP_PID" ] && kill "$PREP_PID" 2>/dev/null || true
+    [ -n "$SGAI_PID" ] && kill "$SGAI_PID" 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'cleanup; exit 0' INT TERM
@@ -299,10 +304,6 @@ if { [ "$SSAI" = true ] || [ "$SGAI" = true ]; } && [ -n "$PREP_PID" ]; then
         SGAI=false
     fi
     PREP_PID=""
-    # Marker for the host-side script: the Ad Decisioning Publisher launches a fresh ad
-    # publish (via `podman exec`) at the start of each ad break, referencing this file, so it
-    # must exist first.
-    [ "$SGAI" = true ] && echo "SGAI: ad file ready" >&2
 fi
 
 # MoQ -> HLS bridge for the dashboard's "MoQ vs HLS" view. It is a normal MoQ
@@ -445,13 +446,42 @@ if [ "$SSAI" = true ]; then
     done
 elif [ "$SGAI" = true ]; then
     # SGAI mode: content and ad are two fully independent MoQ broadcasts (no
-    # splicing). Ad-break signaling, and the ad publish itself, are driven
-    # out-of-process by sgai/ad-decisioning-publisher.mjs on the
-    # host: it `podman exec`s a fresh, single-shot publish of $NORM_AD into this
-    # container at the start of each ad break, so the ad always starts at its own
-    # frame 0 instead of wherever a continuously-looping stream happened to be.
-    echo "SGAI: publishing content ('$BROADCAST') only; ad ('$AD_BROADCAST') is published on-demand per ad break." >&2
+    # splicing). sgai/ad-decisioning-publisher.mjs, started here in the
+    # background, publishes the ad-break signaling on $EVENTS_BROADCAST. It also
+    # starts a fresh, single-shot publish of $NORM_AD at the start of each ad
+    # break, so the ad always starts at its own frame 0 instead of wherever a
+    # continuously-looping stream happened to be. It starts only now, because
+    # $NORM_AD must exist first. Its log goes to the same output as this script,
+    # so it also shows in the dashboard.
+    #
+    # The ad break's length is the ad's real duration minus a small margin. The
+    # margin only covers encode/publish/decode latency at the tail end, so the
+    # AD_END signal doesn't arrive a beat after the ad's last frame (which would
+    # freeze on that last frame for a moment). LC_NUMERIC=C: awk must print a
+    # dot as the decimal separator, or Node's Number() can't parse it.
+    AD_REAL_LENGTH=$(ffprobe -v error -show_entries format=duration \
+        -of default=noprint_wrappers=1:nokey=1 "$AD")
+    SGAI_AD_BREAK_LENGTH=$(LC_NUMERIC=C awk -v d="$AD_REAL_LENGTH" 'BEGIN { v = d - 0.5; if (v < 1) v = 1; print v }')
+    echo "SGAI: ad is ${AD_REAL_LENGTH}s, ad break length ${SGAI_AD_BREAK_LENGTH}s." >&2
 
+    SGAI_ARGS=(
+        --url "$RELAY_URL"
+        --content-broadcast "$BROADCAST"
+        --ad-broadcast "$AD_BROADCAST"
+        --events-broadcast "$EVENTS_BROADCAST"
+        --ad-break-every "$AD_BREAK_EVERY"
+        --ad-break-length "$SGAI_AD_BREAK_LENGTH"
+        --ad-file "$NORM_AD"
+    )
+    if [ -n "$BLACKOUT_AT" ]; then
+        SGAI_ARGS+=(--blackout-at "$BLACKOUT_AT" --blackout-length "$BLACKOUT_LENGTH")
+        [ -n "$BLACKOUT_ALT_UPID" ] && SGAI_ARGS+=(--blackout-alt-upid "$BLACKOUT_ALT_UPID")
+    fi
+    [ "$PERSONALIZED_ADS" = true ] && SGAI_ARGS+=(--upid-token-template true)
+    node /usr/local/bin/sgai/ad-decisioning-publisher.mjs "${SGAI_ARGS[@]}" &
+    SGAI_PID=$!
+
+    echo "SGAI: publishing content ('$BROADCAST'); ad ('$AD_BROADCAST') is published on-demand per ad break, signaling on '$EVENTS_BROADCAST'." >&2
     publish_content "$BROADCAST"
 else
     publish_content "$BROADCAST"
