@@ -81,6 +81,7 @@ if [ -n "$DASHBOARD_PORT" ]; then
     if [ "$SSAI" = true ]; then DASHBOARD_MODE=ssai
     elif [ "$CSAI" = true ]; then DASHBOARD_MODE=csai
     elif [ "$SGAI" = true ]; then DASHBOARD_MODE=sgai
+    elif [ "${MOQ_LAB_LIVE:-}" = true ]; then DASHBOARD_MODE=live
     else DASHBOARD_MODE=base
     fi
     # Set by stream.sh --compare-hls: `moq export hls` (started below, once the
@@ -250,6 +251,53 @@ ABR_LADDER_ENCODE_ARGS=(
     -c:v:4 libx264 -profile:v:4 high -level:v:4 4.1 -pix_fmt:v:4 yuv420p -b:v:4 8M
     -c:a aac -profile:a aac_low -b:a 128k
 )
+
+# Set by stream.sh --live: no file and no ffmpeg. moq-cli has its own RTMP and
+# SRT listeners (`moq import rtmp|srt --listen`), so OBS or ffmpeg pushes
+# straight into them, and they publish what arrives to the relay. Both bridge
+# the same broadcast: each one announces it only while a push is connected, so
+# use one protocol at a time. The ports inside the container are fixed;
+# stream.sh maps the host ports to them.
+if [ "${MOQ_LAB_LIVE:-}" = true ]; then
+    echo "Starting relay on https://localhost:$PORT (broadcast=$BROADCAST, live ingest)" >&2
+
+    start_relays
+
+    LIVE_PIDS=()
+    # Registered via trap below; ShellCheck's reachability check doesn't see it.
+    # shellcheck disable=SC2329
+    live_cleanup() {
+        kill "$RELAY_PID" ${EDGE_PIDS[@]+"${EDGE_PIDS[@]}"} ${LIVE_PIDS[@]+"${LIVE_PIDS[@]}"} 2>/dev/null || true
+    }
+    trap live_cleanup EXIT
+    trap 'live_cleanup; exit 0' INT TERM
+
+    echo "Waiting for relay HTTP API..." >&2
+    until curl -sf "http://127.0.0.1:${PORT}/announced${JWT_QUERY}" > /dev/null 2>&1; do
+        sleep 0.5
+    done
+
+    # Same MoQ -> HLS bridge as the file modes below (stream.sh --compare-hls).
+    # Like there, it lives as long as the container.
+    if [ -n "${HLS_PORT:-}" ]; then
+        moq --connect "$RELAY_URL" --broadcast "$BROADCAST" export hls --listen "127.0.0.1:${HLS_PORT}" &
+    fi
+
+    moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import rtmp --listen "[::]:1935" &
+    LIVE_PIDS+=($!)
+    moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import srt --listen "[::]:9000" &
+    LIVE_PIDS+=($!)
+
+    echo "Relay ready. Waiting for a live push to '$BROADCAST':" >&2
+    echo "  rtmp://localhost:${MOQ_LAB_RTMP_PORT:-1935}/live (any stream key)" >&2
+    echo "  srt://localhost:${MOQ_LAB_SRT_PORT:-9000}?streamid=live (any stream id, but one is needed)" >&2
+
+    # A listener only exits on an error (its port is taken, for example). Then
+    # the run ends, so the problem is not hidden behind a silent relay.
+    wait -n "${LIVE_PIDS[@]}" || true
+    echo "A live ingest listener stopped; ending the run." >&2
+    exit 1
+fi
 
 # CSAI (client-side ad insertion signaling) publishes an extra SCTE-35 track
 # alongside the same continuous content stream -- no ad video is interleaved,

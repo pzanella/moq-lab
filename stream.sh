@@ -3,7 +3,7 @@
 #                   [--csai-mode] [--ad-break-length N]
 #                   [--sgai-mode] [--auth] [--auth-key FILE]
 #                   [--dashboard] [--dashboard-port N] [--compare-hls] [--netem PROFILE]
-#                   [--cluster]
+#                   [--cluster] [--live] [--rtmp-port N] [--srt-port N]
 #
 # --source URL         Stream from an http(s) URL -- an MP4 file, an HLS playlist
 #                      (.m3u8), or a DASH manifest (.mpd), on demand or live --
@@ -49,6 +49,13 @@
 #                      linked with moq-relay's [cluster] config. Viewers connect to
 #                      an edge. With --dashboard, you can stop and start an edge to
 #                      see failover. Not with --netem. See README.md "Relay cluster".
+# --live               No file: the container waits for a live push from OBS or
+#                      ffmpeg, over RTMP (rtmp://localhost:1935/live, any stream
+#                      key) or SRT (srt://localhost:9000?streamid=live), and publishes it to the
+#                      relay. <name> names the broadcast (default: live). Not with
+#                      --source, --abr-ladder, or the ad modes. See README.md "Live ingest".
+# --rtmp-port N        With --live: the host port for RTMP (default: 1935).
+# --srt-port N         With --live: the host port for SRT (default: 9000).
 set -euo pipefail
 
 # Yellow only when stderr is an actual terminal -- keeps piped/redirected output
@@ -82,6 +89,9 @@ DASHBOARD_PORT=8080
 COMPARE_HLS=false
 NETEM=""
 CLUSTER=false
+LIVE=false
+RTMP_PORT=1935
+SRT_PORT=9000
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -103,6 +113,9 @@ while [ $# -gt 0 ]; do
         --source) SOURCE="$2"; shift 2 ;;
         --netem) NETEM="$2"; shift 2 ;;
         --cluster) CLUSTER=true; shift ;;
+        --live) LIVE=true; shift ;;
+        --rtmp-port) RTMP_PORT="$2"; shift 2 ;;
+        --srt-port) SRT_PORT="$2"; shift 2 ;;
         *) NAME="$1"; NAME_SET=true; shift ;;
     esac
 done
@@ -197,13 +210,37 @@ if [ "$CLUSTER" = true ]; then
     fi
 fi
 
+# --live has no file to read: the media comes from OBS or ffmpeg while the
+# container runs. The ad modes and the ABR ladder cut or re-encode a known
+# source, but moq-cli's RTMP/SRT listeners publish the push as it arrives, so
+# they are refused here instead of failing later.
+if [ "$LIVE" = true ]; then
+    if [ -n "$SOURCE" ]; then
+        echo "--live can't be combined with --source: the media comes from your encoder (OBS, ffmpeg), not from a URL." >&2
+        exit 1
+    fi
+    if [ "$MODES_ON" -gt 0 ] || [ "$ABR_LADDER" = true ]; then
+        echo "--live only works with the base stream (no --ssai-mode, --csai-mode, --sgai-mode, or --abr-ladder)." >&2
+        exit 1
+    fi
+    for INGEST_PORT in "$RTMP_PORT" "$SRT_PORT"; do
+        if ! [[ "$INGEST_PORT" =~ ^[0-9]+$ ]]; then
+            echo "--rtmp-port/--srt-port: expected a port number, got '$INGEST_PORT'." >&2
+            exit 1
+        fi
+    done
+    [ "$NAME_SET" = true ] || NAME="live"
+elif [ "$RTMP_PORT" != 1935 ] || [ "$SRT_PORT" != 9000 ]; then
+    warn "--rtmp-port/--srt-port only apply to --live; ignored here."
+fi
+
 # This whole project is self-contained -- MOQ_DIR is the only path this
 # script needs to find everything else (assets, Containerfile).
 MOQ_DIR="$(cd "$(dirname "$0")" && pwd)"
 INPUT="$MOQ_DIR/assets/$NAME.mp4"
 AD_INPUT="$MOQ_DIR/assets/ad.mp4"
 
-if [ -z "$SOURCE" ] && [ ! -f "$INPUT" ]; then
+if [ -z "$SOURCE" ] && [ "$LIVE" != true ] && [ ! -f "$INPUT" ]; then
     echo "Missing $INPUT. Put a test clip at assets/$NAME.mp4 (or pass --source URL) and try again." >&2
     exit 1
 fi
@@ -309,9 +346,24 @@ if [ -n "$NETEM" ]; then
     NETEM_ARGS=(--cap-add NET_ADMIN -e "MOQ_LAB_NETEM=$NETEM")
 fi
 
-# run-stream.sh's first argument: the mounted local file, or the --source URL as-is.
+# run-stream.sh starts the RTMP and SRT listeners only when it sees MOQ_LAB_LIVE.
+# Inside the container they always use 1935 (TCP) and 9000 (UDP); only the host
+# side of the port mapping changes with --rtmp-port/--srt-port.
+LIVE_ARGS=()
+if [ "$LIVE" = true ]; then
+    LIVE_ARGS=(-e MOQ_LAB_LIVE=true -e "MOQ_LAB_RTMP_PORT=$RTMP_PORT" -e "MOQ_LAB_SRT_PORT=$SRT_PORT"
+        -p "$RTMP_PORT:1935/tcp" -p "$SRT_PORT:9000/udp")
+    echo "Live ingest: push H.264/AAC from OBS or ffmpeg to one of:" >&2
+    echo "  rtmp://localhost:${RTMP_PORT}/live   (OBS: Service Custom, any stream key)" >&2
+    echo "  srt://localhost:${SRT_PORT}?streamid=live   (any stream id, but one is needed)" >&2
+fi
+
+# run-stream.sh's first argument: the mounted local file, the --source URL as-is,
+# or nothing with --live.
 CONTAINER_VOLUMES=()
-if [ -n "$SOURCE" ]; then
+if [ "$LIVE" = true ]; then
+    CONTAINER_INPUT=""
+elif [ -n "$SOURCE" ]; then
     CONTAINER_INPUT="$SOURCE"
 else
     CONTAINER_INPUT=/media/input.mp4
@@ -324,6 +376,6 @@ fi
 # Positions 9-15 of run-stream.sh are only read by the ad mode they belong to.
 podman run --name "$CONTAINER_NAME" --rm -it --init \
     ${CONTAINER_VOLUMES[@]+"${CONTAINER_VOLUMES[@]}"} ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} ${DASHBOARD_ARGS[@]+"${DASHBOARD_ARGS[@]}"} ${NETEM_ARGS[@]+"${NETEM_ARGS[@]}"} \
-    -p "$PORT:$PORT/udp" -p "$PORT:$PORT/tcp" ${CLUSTER_ARGS[@]+"${CLUSTER_ARGS[@]}"} \
+    ${LIVE_ARGS[@]+"${LIVE_ARGS[@]}"} -p "$PORT:$PORT/udp" -p "$PORT:$PORT/tcp" ${CLUSTER_ARGS[@]+"${CLUSTER_ARGS[@]}"} \
     "$IMAGE" "$CONTAINER_INPUT" "$BROADCAST" "$ABR_LADDER" "$PORT" "$SSAI" "$AD_BREAK_EVERY" "$CSAI" "$AD_BREAK_LENGTH" \
     "$SGAI" "$AD_BROADCAST" "$BLACKOUT_AT" "$BLACKOUT_LENGTH" "" "$PERSONALIZED_ADS" "$EVENTS_BROADCAST"

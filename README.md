@@ -406,6 +406,72 @@ demo of how clustering works, not of real distance or capacity. Not with
 `--netem`: the network lab shapes one relay port, and the viewers are on the
 edges here.
 
+### Live ingest (`--live`)
+
+`--live` needs no video file. The container waits for a live stream that you
+push from OBS or ffmpeg, and publishes it to the relay as it arrives. Film
+yourself and watch it come back through MoQ in real time.
+
+```bash
+./stream.sh --live --dashboard                           # broadcast live.hang
+./stream.sh studio --live --rtmp-port 1936 --srt-port 9001   # broadcast studio.hang
+```
+
+It listens on two protocols. Both publish the same broadcast, so push with one
+at a time:
+
+| Protocol | URL to push to | Container format |
+|---|---|---|
+| RTMP | `rtmp://localhost:1935/live` (any stream key) | FLV, H.264 + AAC |
+| SRT | `srt://localhost:9000?streamid=live` (any stream id, but one is needed) | MPEG-TS, H.264 + AAC |
+
+No ffmpeg runs in the container for this. moq-cli 0.14.8 has its own RTMP and
+SRT listeners ([RTMP](https://doc.moq.dev/bin/rtmp),
+[SRT](https://doc.moq.dev/bin/srt) in the moq docs), so the container runs:
+
+```bash
+moq --connect http://127.0.0.1:4443/ --broadcast live.hang import rtmp --listen '[::]:1935'
+moq --connect http://127.0.0.1:4443/ --broadcast live.hang import srt --listen '[::]:9000'
+```
+
+A listener announces the broadcast when a push connects, and ends it when the
+push stops. The player then waits for the next push. The listeners have no
+auth of their own (moq-cli does not check the stream key), so anyone who can
+reach the port can publish. That is fine on your own machine.
+
+**OBS settings** (Settings > Stream and Settings > Output, Advanced mode):
+
+- Service: **Custom**. Server: `rtmp://localhost:1935/live`. Stream key:
+  anything, for example `test`. For SRT, put
+  `srt://localhost:9000?streamid=live` in Server and leave the key empty.
+- Encoder: **x264** or a hardware **H.264** encoder. Audio: **AAC**.
+- Keyframe interval: **1 s** (or 2 s). Each MoQ group starts at a keyframe,
+  and a new viewer starts at the next one, so a short interval means a fast
+  start. `0` (auto) can mean 8 s or more.
+- For the lowest latency: Rate control CBR, x264 preset `veryfast`, tune
+  `zerolatency`, and no B-frames (profile `baseline`, or `bframes=0`).
+
+**ffmpeg** (a test pattern; use `-f avfoundation -i 0` on macOS or
+`-f v4l2 -i /dev/video0` on Linux for a real camera):
+
+```bash
+# RTMP
+ffmpeg -re -f lavfi -i testsrc=size=1280x720:rate=30 -f lavfi -i sine \
+  -c:v libx264 -preset veryfast -tune zerolatency -g 30 -pix_fmt yuv420p -c:a aac \
+  -f flv rtmp://localhost:1935/live/test
+
+# SRT (your ffmpeg needs libsrt: check with `ffmpeg -protocols | grep srt`)
+ffmpeg -re -f lavfi -i testsrc=size=1280x720:rate=30 -f lavfi -i sine \
+  -c:v libx264 -preset veryfast -tune zerolatency -g 30 -pix_fmt yuv420p -c:a aac \
+  -f mpegts 'srt://localhost:9000?streamid=live'
+```
+
+With `--dashboard`, a **Live ingest** card shows these URLs. The dashboard's
+end-to-end latency stays empty in this mode: it needs the ingest clock of the
+file pipeline, and here no process in the container sees the media before
+`moq`. Not with `--source`, `--abr-ladder`, or the ad modes. The other flags
+are not refused, but CI only tests `--live` alone.
+
 ### All flags at a glance
 
 | Flag | Default | Description |
@@ -429,6 +495,9 @@ edges here.
 | `--compare-hls` | off | With `--dashboard`: also serve the stream as HLS and play MoQ and HLS side by side (see [MoQ vs HLS](#moq-vs-hls---compare-hls)). Not with the ad modes |
 | `--netem PROFILE` | off | Shape the network between the relay and its viewers: `mobile`, `lossy`, `congested`, `satellite`, `udp-blocked`, or `off` (see [Network lab](#network-lab---netem)) |
 | `--cluster` | off | Run an origin relay and two edge relays on `--port`+1 and `--port`+2, like a CDN (see [Relay cluster](#relay-cluster---cluster)). Not with `--netem` |
+| `--live` | off | No file: wait for a push from OBS or ffmpeg over RTMP or SRT and publish it (see [Live ingest](#live-ingest---live)). Broadcast `live.hang` by default. Not with `--source`, `--abr-ladder`, or the ad modes |
+| `--rtmp-port N` | `1935` | With `--live`: host port for RTMP |
+| `--srt-port N` | `9000` | With `--live`: host port for SRT (UDP) |
 
 ### npm/pnpm shortcut
 
@@ -460,6 +529,8 @@ It has the viewer token in it: `https://localhost:4443/?jwt=<token>` (see
 | Single rendition | `<name>.hang` |
 | `--abr-ladder` | `<name>.multi.hang` |
 | `--sgai-mode`, additionally | `<name>-events` (signaling), `<name>-ad-N.hang` (one per ad break, N incrementing) |
+| `--live` | `<name>.hang`, `live.hang` without a name; only while a push is connected |
+| Dashboard **Go live from webcam** | `<name>-webcam.hang`, only while the webcam is on |
 
 Point the player's `moq` config at the URL and broadcast name:
 
@@ -1159,6 +1230,38 @@ pnpm dev                               # terminal 2: http://localhost:5173
 `DASHBOARD_API=http://localhost:9000` if you used `--dashboard-port 9000`.
 Changes to the UI reach `./stream.sh --dashboard` the next time the image
 builds, which `stream.sh` does on every run.
+
+### Go live from webcam
+
+The dashboard has a **Go live from webcam** card in every mode. Click the
+button and allow the camera: the page publishes your camera to the relay with
+[`@moq/publish`](https://www.npmjs.com/package/@moq/publish) (0.5.3, the
+release that works with `@moq/net` 0.4.6) as its own broadcast,
+`<name>-webcam.hang`. Next to the camera preview, a `@moq/watch` player plays
+that broadcast back through the relay.
+
+`localhost` counts as a secure context, so the browser allows the camera
+without HTTPS. Open the dashboard on `localhost` (not on your LAN address), or
+the camera is blocked. Only video is sent: the microphone stays off, so there
+is no echo and no second permission prompt.
+
+**Capture to screen** is the time from a camera frame being captured to the
+same frame drawn by the player: encode, relay, decode, and the player's
+buffer. `@moq/publish` stamps each frame with the page's clock, and the player
+keeps that timestamp, so on one page no clock correction is needed. On a
+laptop it is often well under 100 ms. The camera sensor and the screen add a
+few ms that a page can't measure.
+
+Two small details:
+
+- The player uses the relay URL with an extra `?loop=relay` query parameter.
+  `<moq-publish>` and `<moq-watch>` share one connection per URL, and on the
+  same connection the player would read the frames straight from the page,
+  without the relay.
+- The player only plays while it is on screen (a `@moq/watch` feature), so
+  scroll to the card.
+
+Not with `--auth`: the dashboard only has a subscribe-only token.
 
 ### MoQ vs HLS (`--compare-hls`)
 
