@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Card, Stat } from "./components/Card.jsx";
 import { LineChart } from "./components/LineChart.jsx";
+import { LiveIngest } from "./components/LiveIngest.jsx";
 import { LogStream } from "./components/LogStream.jsx";
 import { Network } from "./components/Network.jsx";
 import { Player } from "./components/Player.jsx";
@@ -14,6 +15,8 @@ import { forcesWebSocket, transportLabel, withForcedWebSocket } from "./lib/tran
 
 // Loaded only with --compare-hls, so hls.js stays out of the main bundle.
 const CompareHls = lazy(() => import("./components/CompareHls.jsx").then((m) => ({ default: m.CompareHls })));
+// @moq/publish (and its encoders) nearly doubles the bundle, so it loads after the page.
+const Webcam = lazy(() => import("./components/Webcam.jsx").then((m) => ({ default: m.Webcam })));
 
 const MAX_LOG_LINES = 2000;
 const CLOCK_RESYNC_MS = 30000;
@@ -23,6 +26,7 @@ const MODE_LABEL = {
     ssai: "SSAI",
     csai: "CSAI · SCTE-35",
     sgai: "SGAI · Event Timeline",
+    live: "Live ingest · RTMP/SRT",
 };
 
 const CONNECTION = {
@@ -215,6 +219,14 @@ export default function App() {
                 </Suspense>
             ) : (
                 config && <Player config={config} relayUrl={relayUrl} />
+            )}
+
+            {config?.live && <LiveIngest live={config.live} />}
+
+            {config && (
+                <Suspense>
+                    <Webcam config={config} relayUrl={relayUrl} />
+                </Suspense>
             )}
 
             {config?.netem && <Network profiles={config.netem} />}

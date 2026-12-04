@@ -12,6 +12,23 @@ any breaking changes worth flagging for the next person to bump.
 ## Unreleased
 
 ### Added
+- Live ingest: `stream.sh --live` needs no video file. The container waits
+  for a push from OBS or ffmpeg on `rtmp://localhost:1935/live` (any stream
+  key) or `srt://localhost:9000?streamid=live`, and publishes it to the relay
+  as `live.hang` (or `<name>.hang`). It uses moq-cli 0.14.8's own listeners,
+  `moq import rtmp --listen` and `moq import srt --listen`, so no ffmpeg runs
+  in the container. `--rtmp-port N` and `--srt-port N` change the host ports.
+  Refused with `--source`, `--abr-ladder`, and the ad modes. With
+  `--dashboard`, a **Live ingest** card shows the URLs to push to. README
+  "Live ingest" lists the OBS settings (H.264/AAC, keyframe every 1-2 s).
+- Dashboard: a **Go live from webcam** card publishes the browser's camera
+  with `@moq/publish` 0.5.3 as `<name>-webcam.hang`, plays it back through the
+  relay with `@moq/watch`, and shows the capture-to-screen latency. The card
+  loads on its own, so `@moq/publish` does not grow the main bundle. Not with
+  `--auth`.
+- New CI job `smoke-test-podman-live` (pushes a test pattern over RTMP and
+  then SRT, and checks the broadcast and its catalog) and unit tests in
+  `test/live.test.mjs`.
 - Relay cluster: `stream.sh --cluster` runs MoQ like a CDN. The container
   starts an origin relay on `--port` (the publisher connects here) and two
   edge relays on `--port`+1 and `--port`+2, linked with moq-relay 0.17.8's

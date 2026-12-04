@@ -170,10 +170,13 @@ export function Player({ config, relayUrl }) {
 // which closes its subscription: the UNSUBSCRIBE/RESUBSCRIBE of the SGAI spec. Changing
 // `name` on one element instead reuses its video pipeline, and the first frames of the
 // new broadcast then fail to decode (content and ad share the track name 0.m4s).
-export function Watch({ url, name, muted, paused, onFirstFrame, onTransport }) {
+// `onFrame` (optional) gets every frame drawn, for the webcam card's latency.
+export function Watch({ url, name, muted, paused, onFirstFrame, onFrame, onTransport }) {
     const ref = useRef(null);
     const onFirstFrameRef = useRef(onFirstFrame);
     onFirstFrameRef.current = onFirstFrame;
+    const onFrameRef = useRef(onFrame);
+    onFrameRef.current = onFrame;
     const onTransportRef = useRef(onTransport);
     onTransportRef.current = onTransport;
 
@@ -188,9 +191,11 @@ export function Watch({ url, name, muted, paused, onFirstFrame, onTransport }) {
     useEffect(() => {
         let done = false;
         const stop = ref.current.renderer.out.frame.subscribe((frame) => {
-            if (!frame || done) return;
+            if (!frame) return;
+            onFrameRef.current?.(frame);
+            if (done) return;
             done = true;
-            onFirstFrameRef.current();
+            onFirstFrameRef.current?.();
         });
         return stop;
     }, []);

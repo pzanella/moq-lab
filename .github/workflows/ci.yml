@@ -545,6 +545,101 @@ jobs:
           wait_relay 'r.viewers === 0 && r.subscribers === 0'
           podman rm -f ci-dashboard
 
+  # stream.sh --live: no file. The container's moq-cli listens for RTMP and SRT,
+  # and a synthetic ffmpeg test pattern is pushed into it, first over RTMP and
+  # then over SRT. The pushes use the image's own ffmpeg (it has libsrt), with
+  # --network host so they reach the published ports like OBS would.
+  smoke-test-podman-live:
+    needs: smoke-test-podman-build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-image
+          path: /tmp
+
+      - name: Load the sandbox image
+        run: gunzip -c /tmp/moq-lab-image.tar.gz | podman load
+
+      - name: Smoke test -- live ingest over RTMP and SRT
+        run: |
+          podman run -d --name ci-live --init \
+            -e MOQ_LAB_LIVE=true -e MOQ_LAB_RTMP_PORT=11935 -e MOQ_LAB_SRT_PORT=19000 \
+            -e MOQ_LAB_DASHBOARD_PORT=18080 -p 18080:18080/tcp \
+            -p 11935:1935/tcp -p 19000:9000/udp \
+            -p 15443:15443/udp -p 15443:15443/tcp \
+            moq-lab "" ci-live.hang false 15443
+
+          for _ in $(seq 1 30); do
+            podman logs ci-live 2>&1 | grep -q "SRT listening" && break
+            sleep 1
+          done
+          podman logs ci-live 2>&1 | grep -q "RTMP listening" || { echo "no RTMP listener"; podman logs ci-live; exit 1; }
+          podman logs ci-live 2>&1 | grep -q "SRT listening" || { echo "no SRT listener"; podman logs ci-live; exit 1; }
+          # Nothing is announced before a push arrives.
+          if curl -sf http://localhost:15443/announced | grep -q "ci-live.hang"; then
+            echo "broadcast announced before any push"; exit 1
+          fi
+
+          curl -sf http://localhost:18080/api/config -o /tmp/live-config.json
+          node -e "
+            const c = JSON.parse(require('fs').readFileSync('/tmp/live-config.json'));
+            if (c.mode !== 'live' || c.live?.rtmpPort !== 11935 || c.live?.srtPort !== 19000) {
+              throw new Error('unexpected /api/config: ' + JSON.stringify(c));
+            }
+          "
+
+          # Usage: push NAME FORMAT URL. 30 s of test pattern, H.264/AAC, a keyframe every second.
+          push() {
+            podman run -d --name "ci-push-$1" --network host --entrypoint ffmpeg moq-lab \
+              -hide_banner -v error -re \
+              -f lavfi -i "testsrc=size=320x240:rate=15" -f lavfi -i "sine=frequency=1000" -t 30 \
+              -c:v libx264 -preset veryfast -tune zerolatency -g 15 -pix_fmt yuv420p -c:a aac \
+              -f "$2" "$3"
+          }
+          # Usage: check NAME NODE_CONDITION. The broadcast is announced, and its
+          # catalog has one 320x240 video rendition plus what NODE_CONDITION wants.
+          check() {
+            ok=false
+            for _ in $(seq 1 30); do
+              if curl -sf http://localhost:15443/announced 2>/dev/null | grep -q "ci-live.hang"; then
+                ok=true; break
+              fi
+              sleep 1
+            done
+            if [ "$ok" != true ]; then
+              echo "$1: broadcast never announced"; podman logs ci-live; podman logs "ci-push-$1"; exit 1
+            fi
+            curl -sf http://localhost:15443/fetch/ci-live.hang/catalog.json -o "/tmp/live-$1.json"
+            node -e "
+              const c = JSON.parse(require('fs').readFileSync('/tmp/live-$1.json'));
+              const v = Object.values(c.video?.renditions ?? {});
+              if (v.length !== 1 || v[0].codedWidth !== 320) throw new Error('$1: no 320x240 video: ' + JSON.stringify(c));
+              if (!($2)) throw new Error('$1: unexpected catalog: ' + JSON.stringify(c));
+            "
+          }
+
+          push rtmp flv rtmp://127.0.0.1:11935/live/ci
+          check rtmp "Object.keys(c.audio?.renditions ?? {}).length === 1"
+          podman rm -f ci-push-rtmp
+
+          # The broadcast ends with the push.
+          gone=false
+          for _ in $(seq 1 20); do
+            if ! curl -sf http://localhost:15443/announced | grep -q "ci-live.hang"; then gone=true; break; fi
+            sleep 1
+          done
+          [ "$gone" = true ] || { echo "broadcast still announced after the RTMP push stopped"; exit 1; }
+
+          # SRT carries MPEG-TS, so its catalog also has an mpegts section.
+          push srt mpegts "srt://127.0.0.1:19000?streamid=live"
+          check srt "c.mpegts !== undefined"
+          podman rm -f ci-push-srt ci-live
+
   # stream.sh --cluster: an origin relay and two edge relays, linked with
   # moq-relay's [cluster] config. The broadcast must be reachable through each
   # edge, headless viewers spread over the edges, and stopping edge 1 must move

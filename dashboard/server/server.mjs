@@ -4,7 +4,8 @@
 // container next to the relay, started by run-stream.sh when stream.sh gets
 // --dashboard. Plain Node, no dependencies -- same as ssai/ and csai/.
 //
-//   GET /api/config   what the browser needs to subscribe (relay port, broadcast, mode, viewer JWT)
+//   GET /api/config   what the browser needs to subscribe (relay port, broadcast, mode, viewer JWT,
+//                     live ingest ports)
 //   GET /api/time     this container's clock, so the browser can correct for host/VM clock skew
 //   GET /api/events   Server-Sent Events: `log` (container stdout/stderr lines) and
 //                     `ingest` (lib/ingest-clock.mjs samples, for end-to-end latency)
@@ -62,6 +63,12 @@ const CONFIG = {
     hls: HLS_PORT ? `/hls/${args.broadcast}/master.m3u8` : null,
     // With --cluster the browser plays from an edge, not from the origin at relayPort.
     cluster: EDGES.length ? { edges: EDGES.map(({ id, port }) => ({ id, port })) } : null,
+    // stream.sh --live: the host ports of the RTMP and SRT listeners, so the page
+    // can show the URLs to push to.
+    live:
+        args.mode === "live"
+            ? { rtmpPort: Number(process.env.MOQ_LAB_RTMP_PORT || 1935), srtPort: Number(process.env.MOQ_LAB_SRT_PORT || 9000) }
+            : null,
 };
 
 const relay = args["relay-internal"]
