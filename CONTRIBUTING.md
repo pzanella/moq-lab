@@ -13,7 +13,7 @@ README in sync with what the code actually does.
   on first use, so there's nothing else to do by hand.
 - **Linux or macOS.** `stream.sh`/`run-stream.sh` are bash, with no native
   Windows support; on Windows, work inside WSL2, where this repo behaves the
-  same as on Linux. CI only runs on Linux (`ubuntu-latest`).
+  same as on Linux. CI only runs on Linux (`ubuntu-26.04`, pinned on purpose).
 - Node.js >=20 — only needed if you're touching `sgai/` or `lib/`, or running
   `--sgai-mode`. `pnpm` itself ships via `corepack` (bundled with Node.js
   >=16.9); `stream.sh` runs `pnpm install` for you automatically the first
@@ -83,7 +83,17 @@ its own `Containerfile` stage. Its container-side half
 
 ## Testing your change
 
-CI runs a set of smoke tests end to end on every push/PR (see
+Unit tests for the pure modules live in `test/`. They run in a few seconds,
+with no Podman and no `pnpm install`:
+
+```bash
+node --test 'test/*.test.mjs'   # or: pnpm test
+```
+
+Add a test there when you change code that has no I/O (encoders, parsers,
+small helpers).
+
+CI also runs a set of smoke tests end to end on every push/PR (see
 `.github/workflows/ci.yml`): `smoke-test-sgai` drives
 `ad-decisioning-publisher.mjs` against a real relay and checks the Event
 Timeline, blackout, and `%token%` templating a subscriber receives (no
@@ -112,6 +122,7 @@ that the stream looks right. Before opening a PR:
 
    ```bash
    shellcheck stream.sh run-stream.sh
+   node --test 'test/*.test.mjs'
    find . -name node_modules -prune -o -name '*.mjs' -print | xargs -n1 node --check
    ```
 

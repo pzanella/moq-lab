@@ -8,9 +8,11 @@ on:
 env:
   MOQ_RELAY_VERSION: "0.17.8"
 
+# A fixed runner image, not ubuntu-latest: a new Ubuntu release once broke CI
+# with no change in this repo. Move to a new image on purpose, in its own PR.
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
@@ -28,6 +30,11 @@ jobs:
         run: |
           find . -name node_modules -prune -o -name '*.mjs' -print \
             | xargs -n1 node --check
+
+      # Fast checks of the pure modules (no Podman, no pnpm install): they fail
+      # in seconds, before the slow smoke tests below even start.
+      - name: Unit tests
+        run: node --test 'test/*.test.mjs'
 
       # CONTRIBUTING.md, "Bump pinned versions together": the same version must
       # be pinned everywhere it appears.
@@ -52,7 +59,7 @@ jobs:
   # Timeline needs a real content broadcast, so that's checked in
   # smoke-test-podman instead.
   smoke-test-sgai:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
@@ -185,7 +192,7 @@ jobs:
   # referenced the old "smoke-test-podman" check name to require the jobs
   # below instead.
   smoke-test-podman-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
 
@@ -220,7 +227,7 @@ jobs:
 
   smoke-test-podman-base:
     needs: smoke-test-podman-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/setup-node@v7
         with:
@@ -272,7 +279,7 @@ jobs:
   # reach the runner's HTTP server on 127.0.0.1.
   smoke-test-podman-source:
     needs: smoke-test-podman-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/setup-node@v7
         with:
@@ -366,7 +373,7 @@ jobs:
   # HTTP is not, and the dashboard can switch profiles at runtime.
   smoke-test-podman-netem:
     needs: smoke-test-podman-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -432,7 +439,7 @@ jobs:
 
   smoke-test-podman-dashboard:
     needs: smoke-test-podman-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/setup-node@v7
         with:
@@ -496,7 +503,7 @@ jobs:
   # only connections carrying a JWT signed with the key are accepted.
   smoke-test-podman-auth:
     needs: smoke-test-podman-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/setup-node@v7
         with:
@@ -560,7 +567,7 @@ jobs:
 
   smoke-test-podman-ssai:
     needs: smoke-test-podman-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       # ssai/impression-tracker.ci-check.mjs below is a repo script, unlike
       # the inline `node -e` checks in the other pipeline-mode jobs.
@@ -641,7 +648,7 @@ jobs:
 
   smoke-test-podman-ssai-abr:
     needs: smoke-test-podman-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/setup-node@v7
         with:
@@ -734,7 +741,7 @@ jobs:
 
   smoke-test-podman-csai:
     needs: smoke-test-podman-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/setup-node@v7
         with:
@@ -821,7 +828,7 @@ jobs:
 
   smoke-test-podman-sgai:
     needs: smoke-test-podman-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       # sgai/ad-decisioning-publisher.mjs and sgai/debug-subscriber.mjs below
       # are repo scripts that need node_modules, unlike the inline `node -e`
