@@ -10,9 +10,13 @@
 //                     `ingest` (lib/ingest-clock.mjs samples, for end-to-end latency)
 //   GET /api/netem    the active network profile (stream.sh --netem)
 //   POST /api/netem   switch to another profile: {"profile": "<name>"}
+//   GET /api/relay    the relay's own numbers (sessions, viewers, egress/ingress Mbps,
+//                     history), from its internal /metrics listener (relay.mjs)
+//   POST /api/relay/viewers  start or stop headless viewers until N run: {"count": N}
 //
 // Usage: node server.mjs --port 8080 --relay-port 4443 --broadcast bbb.hang --mode base
 //                        --abr-ladder false --log-file /tmp/moq-lab.log --ingest-file /tmp/moq-lab-ingest.json
+//                        --relay-internal 127.0.0.1:9101
 import { createReadStream, existsSync, openSync, readFileSync, readSync, statSync, closeSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
@@ -20,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "../../lib/cli.mjs";
 import { createLogger } from "../../lib/log.mjs";
 import { applyProfile, currentShaping, PROFILES } from "../../lib/netem.mjs";
+import { createRelay } from "./relay.mjs";
 
 const log = createLogger("dashboard");
 
@@ -47,6 +52,16 @@ const CONFIG = {
         ? Object.fromEntries(Object.entries(PROFILES).map(([name, p]) => [name, p.label]))
         : null,
 };
+
+const relay = args["relay-internal"]
+    ? createRelay({
+          internal: args["relay-internal"],
+          relayPort: CONFIG.relayPort,
+          broadcast: CONFIG.broadcast,
+          jwt: CONFIG.jwt,
+          log,
+      })
+    : null;
 
 let netemProfile = process.env.MOQ_LAB_NETEM || null;
 // A profile name is a few bytes; refuse anything bigger before parsing it.
@@ -192,6 +207,22 @@ async function handleNetem(req, res) {
     await sendNetem(res);
 }
 
+async function handleViewers(req, res) {
+    if (!relay) {
+        res.writeHead(404).end();
+        return;
+    }
+    if (req.method !== "POST") {
+        res.writeHead(405).end();
+        return;
+    }
+    // Same guard as /api/netem: only the dashboard itself can start viewers.
+    if (req.headers["content-type"] !== "application/json") throw new Error("expected application/json");
+    const { count } = await readJsonBody(req);
+    relay.setViewers(count);
+    sendJson(res, relay.snapshot());
+}
+
 function serveStatic(req, res, pathname) {
     let decoded;
     try {
@@ -233,6 +264,14 @@ const server = createServer((req, res) => {
         return;
     }
 
+    if (pathname === "/api/relay/viewers") {
+        handleViewers(req, res).catch((err) => {
+            res.writeHead(400, { "content-type": "text/plain" });
+            res.end(`${err.message}\n`);
+        });
+        return;
+    }
+
     if (req.method !== "GET" && req.method !== "HEAD") {
         res.writeHead(405).end();
         return;
@@ -240,6 +279,7 @@ const server = createServer((req, res) => {
 
     if (pathname === "/api/config") return sendJson(res, CONFIG);
     if (pathname === "/api/time") return sendJson(res, { now: Date.now() });
+    if (pathname === "/api/relay" && relay) return sendJson(res, relay.snapshot());
 
     if (pathname === "/api/events") {
         res.writeHead(200, {

@@ -23,6 +23,23 @@ export async function setNetem(profile) {
     return res.json();
 }
 
+// The relay's own numbers, and the headless viewers that show its fan-out.
+export async function fetchRelay() {
+    const res = await fetch("/api/relay", { cache: "no-store" });
+    if (!res.ok) throw new Error(`/api/relay: HTTP ${res.status}`);
+    return res.json();
+}
+
+export async function setViewers(count) {
+    const res = await fetch("/api/relay/viewers", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ count }),
+    });
+    if (!res.ok) throw new Error((await res.text()).trim() || `/api/relay/viewers: HTTP ${res.status}`);
+    return res.json();
+}
+
 // The relay is published on the same host the dashboard was opened from.
 // http:// (not https://) is deliberate: @moq/net then fetches the relay's
 // self-signed certificate fingerprint from /certificate.sha256 and pins it for

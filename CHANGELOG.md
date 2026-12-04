@@ -12,6 +12,17 @@ any breaking changes worth flagging for the next person to bump.
 ## Unreleased
 
 ### Added
+- Dashboard: a **Relay** card shows what moq-relay itself sees: connected
+  sessions, subscribers, publishers, and egress/ingress in Mbps, with charts.
+  The data comes from the relay's internal listener (`/sessions` and
+  Prometheus `/metrics`), which `run-stream.sh` now turns on at
+  `127.0.0.1:9101` inside the container, with `[stats] enabled = true` so
+  the traffic counters are filled. **Add 10 viewers** / **Remove viewers**
+  start and stop headless `moq export` subscribers inside the container (max
+  50), to show the relay's fan-out: egress grows with each viewer, ingress
+  stays the same. New endpoints `GET /api/relay` and
+  `POST /api/relay/viewers`. The CI job `smoke-test-podman-dashboard` checks
+  both, and `test/relay-metrics.test.mjs` tests the Prometheus parser.
 - Unit tests in `test/`, run with `node --test` (or `pnpm test`). They check
   the pure modules: the SCTE-35 encoder, fMP4 parsing, MOQ URLs, Event
   Timeline records, the ingest clock, the netem filters, and the dashboard's

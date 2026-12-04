@@ -36,6 +36,10 @@ fi
 # always takes a loopback address that lib/netem.mjs never shapes (viewer traffic
 # arrives on an address of eth0, also over IPv6).
 RELAY_URL="http://127.0.0.1:${PORT}/${JWT_QUERY}"
+# The relay's internal listener: Prometheus /metrics and /sessions, with no auth.
+# It is bound to loopback, so only processes inside the container (the dashboard
+# server) can reach it; stream.sh never publishes this port.
+RELAY_INTERNAL="127.0.0.1:9101"
 
 # Set by stream.sh --netem: shapes what the relay sends to its viewers with one of
 # lib/netem.mjs's profiles. Applied before the relay starts, so no viewer ever sees
@@ -68,6 +72,7 @@ if [ -n "$DASHBOARD_PORT" ]; then
     node /usr/local/bin/dashboard/server/server.mjs \
         --port "$DASHBOARD_PORT" --relay-port "$PORT" --broadcast "$BROADCAST" \
         --mode "$DASHBOARD_MODE" --abr-ladder "$ABR_LADDER" \
+        --relay-internal "$RELAY_INTERNAL" \
         --log-file "$DASHBOARD_LOG" --ingest-file "$MOQ_LAB_INGEST_CLOCK" &
 fi
 
@@ -147,6 +152,15 @@ listen = "[::]:${PORT}"
 
 [auth]
 ${auth}
+
+# Read by the dashboard's Relay card. [stats] turns on the relay's traffic
+# counters: without it, /metrics has no bytes, viewers, or sessions. It also
+# publishes a small .stats/node broadcast, which this sandbox does not read.
+[internal]
+listen = "${RELAY_INTERNAL}"
+
+[stats]
+enabled = true
 EOF
 }
 
