@@ -199,9 +199,13 @@ any breaking changes worth flagging for the next person to bump.
   Podman. Its port forwarder (pasta) can send a connection to the container
   over IPv6. The dashboard server listened on `0.0.0.0` only, so it reset
   these connections (`curl` exit code 56). It now listens on `::`, which
-  also accepts IPv4. `lib/netem.mjs` now also shapes IPv6 traffic from the
-  relay port (one more u32 filter on `eth0` and `lo`), and it no longer
-  accepts a name like `constructor` as a profile.
+  also accepts IPv4. The same forwarder hands a viewer's connection from the
+  host's `::1` to the relay on the container's `::1`, so `lib/netem.mjs`
+  now also shapes IPv6 traffic from the relay port (on `eth0`, and to `::1`
+  on `lo`). To keep the ingest unshaped, the publishers inside the container
+  (`run-stream.sh`'s `RELAY_URL`, the SGAI ad publishes) now connect to
+  `127.0.0.1` instead of `localhost`. `lib/netem.mjs` also no longer accepts
+  a name like `constructor` as a profile.
 - `stream.sh`: the Podman machine check no longer pipes into `grep -q`.
   With `pipefail`, `grep -q` can exit before `podman machine list`, and the
   pipe then fails even when a machine exists. The newer Shellcheck in CI

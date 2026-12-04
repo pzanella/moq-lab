@@ -32,7 +32,11 @@ JWT_QUERY=""
 if [ -n "${MOQ_LAB_AUTH_KEY:-}" ]; then
     JWT_QUERY="?jwt=${MOQ_LAB_JWT:?MOQ_LAB_JWT is required with MOQ_LAB_AUTH_KEY}"
 fi
-RELAY_URL="http://localhost:${PORT}/${JWT_QUERY}"
+# Publishers inside the container use IPv4 (127.0.0.1), not "localhost" (::1).
+# Newer Podman (pasta) hands a viewer's connection from the host's ::1 to the
+# relay on the container's ::1, so ::1 on lo is viewer traffic only, and
+# lib/netem.mjs can shape it without touching the ingest.
+RELAY_URL="http://127.0.0.1:${PORT}/${JWT_QUERY}"
 
 # Set by stream.sh --netem: shapes what the relay sends to its viewers with one of
 # lib/netem.mjs's profiles. Applied before the relay starts, so no viewer ever sees
@@ -182,7 +186,7 @@ if [ "$CSAI" = true ]; then
     trap 'csai_cleanup; exit 0' INT TERM
 
     echo "Waiting for relay HTTP API..." >&2
-    until curl -sf "http://localhost:${PORT}/announced${JWT_QUERY}" > /dev/null 2>&1; do
+    until curl -sf "http://127.0.0.1:${PORT}/announced${JWT_QUERY}" > /dev/null 2>&1; do
         sleep 0.5
     done
     echo "Relay ready. Streaming '$BROADCAST' with a Break Start/End SCTE-35 track." >&2
@@ -260,7 +264,7 @@ trap cleanup EXIT
 trap 'cleanup; exit 0' INT TERM
 
 echo "Waiting for relay HTTP API..." >&2
-until curl -sf "http://localhost:${PORT}/announced${JWT_QUERY}" > /dev/null 2>&1; do
+until curl -sf "http://127.0.0.1:${PORT}/announced${JWT_QUERY}" > /dev/null 2>&1; do
     sleep 0.5
 done
 echo "Relay ready. Streaming '$BROADCAST'." >&2
