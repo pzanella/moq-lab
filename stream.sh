@@ -223,7 +223,8 @@ fi
 # is failing there for some other reason, the final check below still catches it.
 if ! podman info >/dev/null 2>&1 && [ "$(uname -s)" = "Darwin" ]; then
     echo "Podman machine not ready -- setting it up (first run only, may take a minute)..." >&2
-    if ! podman machine list --format '{{.Name}}' 2>/dev/null | grep -q .; then
+    # No `| grep -q`: with pipefail, grep can exit before podman and fail the pipe.
+    if [ -z "$(podman machine list --format '{{.Name}}' 2>/dev/null)" ]; then
         podman machine init
     fi
     podman machine start 2>/dev/null || true
