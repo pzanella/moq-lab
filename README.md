@@ -921,6 +921,16 @@ token from `stream.sh` and uses it for you.
   with charts of latency and frame rate. On an `--abr-ladder` stream, a
   **Rendition** selector switches which rung the dashboard subscribes to
   (it starts on the highest).
+- **Relay:** the relay seen from the inside, for every session, not only
+  this page. It shows connected sessions, subscribers, publishers, and the
+  relay's egress (media out) and ingress (media in), with a chart of each.
+  **Add 10 viewers** starts 10 headless viewers inside the container (up
+  to 50), and **Remove viewers** stops them. A headless viewer is a
+  `moq ... export fmp4` process that subscribes and drops the media. This
+  shows the relay's fan-out: each viewer adds one more copy of the stream
+  to the egress, while the ingress stays the same, because the relay pulls
+  each track from the publisher only once. Viewers connect on loopback, so
+  `--netem` does not shape them.
 - **Container logs:** everything `run-stream.sh` and the processes it starts
   print (relay, `moq`, SSAI/CSAI proxies), live. Scroll up to pause,
   **Follow** to resume, and type in **Filter** to show matching lines only.
@@ -945,6 +955,7 @@ simulated.
 | Resolution, codecs | The broadcast's catalog |
 | Frame rate | Video frames received per second. The nominal rate comes from the frame timestamps |
 | End-to-end latency | See below |
+| Relay card | The relay's internal listener on `127.0.0.1:9101` inside the container (not published): `/sessions` for sessions and their roles, Prometheus `/metrics` for bytes and track subscriptions. `run-stream.sh` turns it on with `[internal]` and `[stats]` in the relay config |
 
 **End-to-end latency** is the time from when a frame was due at the source
 until it arrives in the browser. The source is `ffmpeg -re`, which reads the
@@ -982,6 +993,8 @@ browser ──HTTP (TCP 8080)──────────▶ dashboard/server 
 inside the container, when --dashboard is on:
   run-stream.sh output ──tee──▶ /tmp/moq-lab.log ──▶ server ──SSE──▶ log view
   ffmpeg ─▶ tap/proxy ─▶ moq import   (the tap writes /tmp/moq-lab-ingest.json)
+  server ──HTTP──▶ moq-relay 127.0.0.1:9101 (/metrics, /sessions) ──▶ Relay card
+  server ─▶ moq export × N            (headless viewers, on demand)
 ```
 
 - `stream.sh --dashboard` passes `MOQ_LAB_DASHBOARD_PORT` (and, with auth,
@@ -991,9 +1004,11 @@ inside the container, when --dashboard is on:
   Without `--dashboard`, none of this runs: the pipeline is exactly what it
   was before.
 - The server has no npm dependencies, the same as `ssai/` and `csai/`. It
-  serves the built UI and three endpoints: `/api/config`, `/api/time` (for
-  the clock correction), and `/api/events` (Server-Sent Events with log lines
-  and ingest-clock samples).
+  serves the built UI and these endpoints: `/api/config`, `/api/time` (for
+  the clock correction), `/api/events` (Server-Sent Events with log lines
+  and ingest-clock samples), `/api/relay` (the Relay card's numbers), and
+  `POST /api/relay/viewers` (`{"count": N}`, starts or stops headless
+  viewers). The full list is at the top of `server.mjs`.
 
 The `Containerfile` builds the UI in its own stage, so Vite, React, and
 `node_modules` never reach the runtime image:

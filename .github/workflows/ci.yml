@@ -497,6 +497,25 @@ jobs:
           grep -q '"startLagMs":' /tmp/dashboard-events.txt || { echo "ingest-clock events have no startLagMs"; cat /tmp/dashboard-events.txt; exit 1; }
           # The latency readout maps frame timestamps with the catalog's clock.
           curl -sf http://localhost:15443/fetch/ci-test.hang/catalog.json | grep -q '"clock":' || { echo "catalog has no clock"; exit 1; }
+
+          # Relay card: the publisher's session is seen through the relay's internal
+          # /metrics and /sessions, and headless viewers raise the subscriber count
+          # and the egress.
+          relay() { curl -sf http://localhost:18080/api/relay | node -e "
+            const r = JSON.parse(require('fs').readFileSync(0));
+            process.exit(($1) ? 0 : 1);
+          "; }
+          wait_relay() {
+            for _ in $(seq 1 20); do relay "$1" && return 0; sleep 1; done
+            echo "/api/relay never matched: $1"; curl -s http://localhost:18080/api/relay; echo; podman logs ci-dashboard; exit 1
+          }
+          wait_relay 'r.sessions >= 1 && r.publishers >= 1 && r.viewers === 0'
+          curl -sf -X POST -H 'content-type: application/json' -d '{"count": 3}' \
+            http://localhost:18080/api/relay/viewers > /dev/null
+          wait_relay 'r.viewers === 3 && r.subscribers >= 3 && r.egress > r.ingress && r.ingress > 0'
+          curl -sf -X POST -H 'content-type: application/json' -d '{"count": 0}' \
+            http://localhost:18080/api/relay/viewers > /dev/null
+          wait_relay 'r.viewers === 0 && r.subscribers === 0'
           podman rm -f ci-dashboard
 
   # Same base pipeline, with the relay started the way stream.sh --auth starts it:
