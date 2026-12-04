@@ -1,22 +1,21 @@
 // Shared MoQ relay connection helper for the SGAI scripts (sgai/*.mjs).
 //
 // These scripts run in plain Node (not the browser), so a few things the
-// player's client code gets for free are missing:
+// player's client code gets for free are missing. The container runs Node 24,
+// which has all of them; the shims below are for the host, where this
+// project's engine floor is Node >=20 (see package.json) and debug-subscriber.mjs
+// may run:
 //   1. No native WebTransport — @moq/net falls back to its WebSocket
 //      transport (@moq/qmux) automatically, but that requires a global
 //      `WebSocket` constructor, which Node only ships (stable) from v22.
-//      This project's engine floor is Node >=20 (see package.json), so we
-//      polyfill from `ws`.
+//      On Node 20 and 21 we polyfill it from `ws`.
 //   2. The sandbox relay (run-stream.sh) generates a
 //      self-signed TLS certificate. Browsers get a one-time "accept the
 //      warning" step; Node's TLS stack has no equivalent, so the polyfilled
-//      WebSocket must be told not to reject it.
+//      WebSocket must be told not to reject it. This only matters for an
+//      https:// URL; the usual http:// URL dials ws:// with no TLS.
 //   3. @moq/net and @moq/qmux call `Promise.withResolvers()`, which V8
 //      only shipped from Node 21.7/22 — also missing on Node 20.
-//   4. @moq/net calls the global `crypto.getRandomValues()`. Node only has
-//      that global from v19, and the container runs Debian bookworm's Node 18
-//      (ad-decisioning-publisher.mjs runs there), so it is set from node:crypto.
-import { webcrypto } from "node:crypto";
 import { WebSocket as NodeWebSocket } from "ws";
 
 class InsecureWebSocket extends NodeWebSocket {
@@ -28,10 +27,6 @@ class InsecureWebSocket extends NodeWebSocket {
 
 if (typeof globalThis.WebSocket === "undefined") {
     globalThis.WebSocket = InsecureWebSocket;
-}
-
-if (typeof globalThis.crypto === "undefined") {
-    globalThis.crypto = webcrypto;
 }
 
 if (typeof Promise.withResolvers !== "function") {

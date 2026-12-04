@@ -37,7 +37,9 @@ RUN pnpm build
 # Installs the npm packages of sgai/ (the root package.json, with the @moq/msf
 # patch applied). --prod leaves out the devDependencies, which only CI's
 # SCTE-35 check uses, so only the small runtime packages reach the image.
-FROM node:24-slim AS sgai
+# The runtime image also copies its node binary from here. Pinned to bookworm,
+# like the runtime image, so the binary always finds the glibc it was built for.
+FROM node:24-bookworm-slim AS sgai
 
 WORKDIR /sgai
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -47,8 +49,12 @@ RUN corepack enable && pnpm install --prod --frozen-lockfile
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg ca-certificates curl nodejs iproute2 && \
+    ffmpeg ca-certificates curl iproute2 && \
     rm -rf /var/lib/apt/lists/*
+
+# Node 24 from the official image, not Debian's nodejs package (Node 18, end of
+# life). Only the node binary: the scripts need no npm or corepack at run time.
+COPY --from=sgai /usr/local/bin/node /usr/local/bin/node
 
 COPY --from=builder /usr/local/bin/moq /usr/local/bin/moq
 COPY --from=builder /usr/local/bin/moq-relay /usr/local/bin/moq-relay

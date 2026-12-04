@@ -137,6 +137,13 @@ any breaking changes worth flagging for the next person to bump.
   SCTE's member paywall. Tracked as a known gap (see GitHub issue).
 
 ### Changed
+- The container now runs Node 24 instead of Debian bookworm's `nodejs`
+  package (Node 18, end of life). The `Containerfile` copies only the `node`
+  binary from the `node:24-bookworm-slim` stage, so npm and corepack stay
+  out of the image. `sgai/transport.mjs` no longer sets the global `crypto`
+  (Node 19 and newer have it). It keeps the `WebSocket` and
+  `Promise.withResolvers` shims, because the host can still run
+  `sgai/debug-subscriber.mjs` on Node 20.
 - `--sgai-mode` now runs fully inside the container, so every mode needs only
   Podman on your host. The `Containerfile` installs the npm packages of
   `sgai/` in a separate build stage (with `patches/@moq__msf.patch`, runtime
