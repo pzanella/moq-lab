@@ -62,7 +62,8 @@ its own `Containerfile` stage. Its container-side half
   needs a new package, explain why in the PR description.
 - **Bump pinned versions together.** `moq-cli`/`moq-relay` (`Containerfile`) and
   `@moq/net`/`@moq/msf` (`package.json`, and `@moq/net` again in
-  `dashboard/package.json`) are pinned on purpose. They move
+  `dashboard/package.json`, next to `@moq/watch` and `@moq/publish`) are
+  pinned on purpose. They move
   fast and have shipped breaking changes between minor versions before —
   bump both sides deliberately and re-run the smoke tests, not just
   `npm outdated`. The `moq-relay` version is set in two places: the

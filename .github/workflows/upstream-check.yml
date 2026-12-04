@@ -1,6 +1,7 @@
 name: Upstream check
 
-# Reports new moq-relay, moq-cli, @moq/net, and @moq/msf releases in one issue.
+# Reports new moq-relay, moq-cli, @moq/net, @moq/msf, @moq/watch, and
+# @moq/publish releases in one issue.
 # Dependabot ignores @moq/* on purpose (see .github/dependabot.yml): these move
 # together, by hand, with the smoke tests.
 on:
