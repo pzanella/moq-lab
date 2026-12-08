@@ -453,6 +453,73 @@ jobs:
           [ "$status" -ne 0 ] || { echo "expected a non-zero exit"; exit 1; }
           grep -q "can't publish LOC" /tmp/loc.log
 
+  # stream.sh --dvr: the relay keeps past groups for longer, so a FETCH can
+  # still get them. The clip has one keyframe per 6 s loop, so one group is
+  # 6 s. Once the live group is 10 or more, group live-8 ended at least 42 s
+  # ago: past the 30 s that moq-cli and moq-relay keep by default. With
+  # --dvr 120 the relay must still serve it over HTTP /fetch; without --dvr
+  # it must be gone (404). The live group is the newest one that is not a
+  # 404: the scan goes down from above it, so it never touches the old group
+  # before the check (a read would keep it in the relay's cache longer).
+  smoke-test-podman-dvr:
+    needs: smoke-test-podman-build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-image
+          path: /tmp
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-assets
+          path: assets
+
+      - name: Load the sandbox image
+        run: gunzip -c /tmp/moq-lab-image.tar.gz | podman load
+
+      - name: Smoke test -- an old group with and without --dvr
+        run: |
+          # Usage: check_dvr DVR EXPECTED. An empty DVR leaves MOQ_LAB_DVR unset.
+          check_dvr() {
+            local dvr="$1" expected="$2" env_args=() live=-1 old got
+            [ -n "$dvr" ] && env_args=(-e "MOQ_LAB_DVR=$dvr")
+            podman run -d --name ci-dvr --init ${env_args[@]+"${env_args[@]}"} \
+              -v "$PWD/assets/ci-test.mp4:/media/input.mp4:ro" \
+              -p 15451:15451/udp -p 15451:15451/tcp \
+              moq-lab /media/input.mp4 ci-test.hang false 15451 false 30 false 6
+
+            # The HTTP status only: -m 1 stops early on the live group, which
+            # is still being written.
+            status() {
+              curl -s -m 1 -o /dev/null -w "%{http_code}" \
+                "http://localhost:15451/fetch/ci-test.hang/0.m4s?group=$1" || true
+            }
+            live_group() {
+              local g
+              for g in $(seq 40 -1 0); do
+                if [ "$(status "$g")" != 404 ] && [ "$(status "$g")" != 000 ]; then echo "$g"; return; fi
+              done
+              echo -1
+            }
+            for _ in $(seq 1 60); do
+              live=$(live_group)
+              [ "$live" -ge 10 ] && break
+              sleep 2
+            done
+            if [ "$live" -lt 10 ]; then
+              echo "the live group never reached 10 (got $live)"; podman logs ci-dvr; exit 1
+            fi
+            old=$((live - 8))
+            got=$(status "$old")
+            echo "--dvr '${dvr}': live group $live, group $old: HTTP $got (expected $expected)"
+            if [ "$got" != "$expected" ]; then podman logs ci-dvr | tail -40; exit 1; fi
+            podman rm -f ci-dvr
+          }
+
+          check_dvr 120 200
+          check_dvr "" 404
+
   # Same base pipeline fed from a URL (stream.sh --source) instead of a mounted
   # file: a two-variant HLS ladder and a DASH manifest, served from the runner
   # itself, plus a URL that doesn't exist. --network host lets the container

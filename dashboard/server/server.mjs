@@ -19,12 +19,14 @@
 //   GET /beacon/<event>?pod=..&creative=..&cid=..
 //                     SGAI ad tracking sink: the tracking URLs in the creative records
 //                     point here. Logs each hit to the log stream, answers 204.
+//   GET /api/fetch/<track>?group=N  one group of a track of the broadcast, forwarded to the
+//                     relay's HTTP /fetch (a MoQ FETCH), for the player's "Fetch a past group"
 //
 // Usage: node server.mjs --port 8080 --relay-port 4443 --broadcast bbb.hang --mode base
 //                        --abr-ladder false --log-file /tmp/moq-lab.log --ingest-file /tmp/moq-lab-ingest.json
 //                        --relay-internal 127.0.0.1:9101
 //                        [--cluster-edges 4444=127.0.0.1:9102,4445=127.0.0.1:9103]
-//                        [--hls-port 4441]
+//                        [--hls-port 4441] [--dvr 60]
 import { createReadStream, existsSync, openSync, readFileSync, readSync, statSync, closeSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
@@ -68,6 +70,9 @@ const CONFIG = {
     cluster: EDGES.length ? { edges: EDGES.map(({ id, port }) => ({ id, port })) } : null,
     // stream.sh --live: the host ports of the RTMP and SRT listeners, so the page
     // can show the URLs to push to.
+    // stream.sh --dvr: how many seconds of past groups the relay keeps. 0 when off:
+    // the relay then keeps its default 30s, and the player stays at the live edge.
+    dvr: Number(args.dvr ?? 0) || 0,
     live:
         args.mode === "live"
             ? { rtmpPort: Number(process.env.MOQ_LAB_RTMP_PORT || 1935), srtPort: Number(process.env.MOQ_LAB_SRT_PORT || 9000) }
@@ -309,6 +314,34 @@ function proxyHls(req, res) {
     upstream.end();
 }
 
+// Forwards /api/fetch/<track>?group=N to the relay's HTTP /fetch, which answers
+// with one group of the track (its frames, back to back) through a MoQ FETCH,
+// not a subscription. Same origin as the page, so the browser needs no CORS, and
+// the relay's loopback address, so --netem never shapes it. Only names and
+// numbers get through: nothing from the request reaches the path unchecked.
+function proxyFetch(req, res, pathname) {
+    const track = pathname.slice("/api/fetch/".length);
+    const group = new URL(req.url, "http://localhost").searchParams.get("group") ?? "latest";
+    if (!/^[\w.-]+$/.test(track) || !/^(\d+|latest)$/.test(group)) {
+        res.writeHead(400, { "content-type": "text/plain" });
+        res.end("expected /api/fetch/<track>?group=<number|latest>\n");
+        return;
+    }
+    const query = new URLSearchParams({ group });
+    if (CONFIG.jwt) query.set("jwt", CONFIG.jwt);
+    const path = `/fetch/${CONFIG.broadcast}/${track}?${query}`;
+    const upstream = request({ host: "127.0.0.1", port: CONFIG.relayPort, path, method: req.method }, (up) => {
+        res.writeHead(up.statusCode ?? 502, { "content-type": "application/octet-stream", "cache-control": "no-store" });
+        up.pipe(res);
+    });
+    upstream.on("error", (err) => {
+        if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
+        res.end(`relay: ${err.message}\n`);
+    });
+    res.on("close", () => upstream.destroy());
+    upstream.end();
+}
+
 function serveStatic(req, res, pathname) {
     let decoded;
     try {
@@ -392,6 +425,7 @@ const server = createServer((req, res) => {
     }
 
     if (HLS_PORT && pathname.startsWith("/hls/")) return proxyHls(req, res);
+    if (pathname.startsWith("/api/fetch/")) return proxyFetch(req, res, pathname);
 
     if (pathname.startsWith("/api/")) {
         res.writeHead(404).end();

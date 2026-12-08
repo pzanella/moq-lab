@@ -405,6 +405,9 @@ export class StreamMonitor {
                       height: video.codedHeight,
                       bitrate: video.bitrate ?? null,
                       nominalFps: nominalDelta ? 1 / nominalDelta : null,
+                      // The live group of this SUBSCRIBE, so the player's rewind panel
+                      // knows which past group numbers to FETCH.
+                      group: this.#lastGroup,
                   }
                 : null,
             audio: audioEntry

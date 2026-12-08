@@ -4,7 +4,7 @@
 #                   [--sgai-mode] [--auth] [--auth-key FILE]
 #                   [--dashboard] [--dashboard-port N] [--compare-hls] [--netem PROFILE]
 #                   [--cluster] [--live] [--rtmp-port N] [--srt-port N]
-#                   [--format cmaf|legacy|loc]
+#                   [--format cmaf|legacy|loc] [--dvr [SECONDS]]
 #
 # --source URL         Stream from an http(s) URL -- an MP4 file, an HLS playlist
 #                      (.m3u8), or a DASH manifest (.mpd), on demand or live --
@@ -62,6 +62,11 @@
 #                      loc is refused: moq-cli 0.14.20 can't publish it. Base
 #                      pipeline only (no ad mode, not with --live). See README.md
 #                      "Media formats".
+# --dvr [SECONDS]      Keep SECONDS (default: 60) of past groups in the relay, so a
+#                      player can watch behind live and a FETCH can still get an
+#                      old group. With --dashboard, the player gets "◀ 10 s" and
+#                      "Live" buttons. Base pipeline only (no ad mode). See
+#                      README.md "Rewind (DVR)".
 set -euo pipefail
 
 # Yellow only when stderr is an actual terminal -- keeps piped/redirected output
@@ -100,6 +105,7 @@ RTMP_PORT=1935
 SRT_PORT=9000
 FORMAT=cmaf
 FORMAT_SET=false
+DVR=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -125,6 +131,11 @@ while [ $# -gt 0 ]; do
         --rtmp-port) RTMP_PORT="$2"; shift 2 ;;
         --srt-port) SRT_PORT="$2"; shift 2 ;;
         --format) FORMAT="$2"; FORMAT_SET=true; shift 2 ;;
+        # SECONDS is optional: only a plain number after --dvr is taken as it, so
+        # `--dvr bbb` still reads bbb as the name.
+        --dvr)
+            if [[ "${2:-}" =~ ^[0-9]+$ ]]; then DVR="$2"; shift 2; else DVR=60; shift; fi
+            ;;
         *) NAME="$1"; NAME_SET=true; shift ;;
     esac
 done
@@ -157,6 +168,19 @@ esac
 if [ "$FORMAT_SET" = true ] && [ "$MODES_ON" -gt 0 ]; then
     echo "--format only works with the base pipeline (no --ssai-mode, --csai-mode, or --sgai-mode)." >&2
     exit 1
+fi
+
+# --dvr changes how long the base pipeline's `moq import` keeps its groups; the
+# ad pipelines publish and splice their own way, so they are left out.
+if [ -n "$DVR" ]; then
+    if [ "$DVR" -lt 1 ]; then
+        echo "--dvr: expected a number of seconds above 0, got '$DVR'." >&2
+        exit 1
+    fi
+    if [ "$MODES_ON" -gt 0 ]; then
+        echo "--dvr only works with the base pipeline (no --ssai-mode, --csai-mode, or --sgai-mode)." >&2
+        exit 1
+    fi
 fi
 
 # Only http(s): ffmpeg would otherwise also accept file://, pipes, and other
@@ -377,6 +401,11 @@ fi
 
 # run-stream.sh reads the format from MOQ_LAB_FORMAT (default cmaf).
 FORMAT_ARGS=(-e "MOQ_LAB_FORMAT=$FORMAT")
+# run-stream.sh reads the DVR window from MOQ_LAB_DVR (empty: off).
+if [ -n "$DVR" ]; then
+    FORMAT_ARGS+=(-e "MOQ_LAB_DVR=$DVR")
+    echo "DVR: the relay keeps ${DVR}s of past groups (see README.md \"Rewind (DVR)\")." >&2
+fi
 [ "$FORMAT" != cmaf ] && echo "Media format: $FORMAT (see README.md \"Media formats\")." >&2
 
 # tc needs NET_ADMIN, inside the container's own network namespace only. Without

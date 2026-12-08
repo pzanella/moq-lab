@@ -36,6 +36,15 @@ any breaking changes worth flagging for the next person to bump.
   gaps (no `$remote` fetch, http beacons, no verification scripts, two
   tracking shapes in the draft) are listed in README.md "Ad creative
   signaling (draft-riedl)".
+- Rewind (DVR): `stream.sh --dvr [SECONDS]` keeps SECONDS (default 60) of
+  past groups in the relay. It sets `moq import --max-age` and the relay's
+  `[cache] duration` to the same value, and runs one headless subscriber so
+  the relay keeps caching with no viewer. With `--dashboard`, the player gets
+  **◀ 10 s** / **Live** buttons and a **Behind live** readout (a new
+  `<moq-watch>` subscription with a longer `delay`, which starts from a past
+  group), and a **Fetch a past group** button that gets an old group with a
+  FETCH over the relay's HTTP `/fetch`. Base stream only. README "Rewind
+  (DVR)". CI: new job `smoke-test-podman-dvr`.
 - The weekly upstream check (`.github/scripts/upstream-check.sh`) now also
   reports new `@moq/watch` and `@moq/publish` releases. Dependabot skips
   `@moq/*`, so before this nothing told you about them.
