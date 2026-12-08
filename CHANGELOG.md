@@ -12,6 +12,10 @@ any breaking changes worth flagging for the next person to bump.
 ## Unreleased
 
 ### Added
+- `pnpm lint`: Biome in lint mode only (no formatting) on all JS and JSX,
+  and `tsc --checkJs` (no TypeScript files, no build step) on `lib/`,
+  `dashboard/server/`, `sgai/`, `ssai/` and `csai/`. CI's `lint` job runs it.
+  CONTRIBUTING.md, "Lint and type check".
 - Wire protocols: the dashboard shows which MoQ protocol its session speaks
   in a **Protocol** badge next to **Transport**: `moq-lite-06` (the default)
   or `moq-transport-draft-NN` (the IETF draft). **Force IETF draft** reloads
@@ -364,6 +368,11 @@ any breaking changes worth flagging for the next person to bump.
   against real binaries after the bump.
 
 ### Fixed
+- Dashboard, `--cluster`: when the page moved to another edge, the new
+  stream monitor had no host/container clock offset, so the latency was off
+  by that offset for up to 30 s, until the next clock sync. The page now
+  gives the last offset to the new monitor, as it already does for the
+  ingest clock. Found by the new `pnpm lint`.
 - Dashboard: the end-to-end latency could stay at "—" for the whole session.
   The server sends the ingest clock once when the page connects, and after
   that only when it changes, which soon stops. When that first sample came

@@ -131,7 +131,30 @@ that the stream looks right. Before opening a PR:
    shellcheck stream.sh run-stream.sh
    node --test 'test/*.test.mjs'
    find . -name node_modules -prune -o -name '*.mjs' -print | xargs -n1 node --check
+   pnpm lint
    ```
+
+### Lint and type check
+
+`pnpm lint` runs two fast checks (a few seconds, after `pnpm install`):
+
+- **[Biome](https://biomejs.dev/) in lint mode only.** It checks all `.mjs`,
+  `.js` and `.jsx` files, the dashboard included. It does not format code:
+  the formatter is off in `biome.json`, so please do not run `biome format`
+  or `biome check --write` on the whole repo. The rules are Biome's
+  `recommended` set, with one rule off: `noUnusedFunctionParameters`, because
+  handlers keep their usual `(req, res)` shape even when `req` is not used.
+  For a finding that is on purpose, add a
+  `// biome-ignore lint/<group>/<rule>: <why>` comment on the line before,
+  and say why.
+- **`tsc -p .` with `checkJs`.** TypeScript checks the plain `.mjs` files
+  (`lib/`, `dashboard/server/`, `sgai/`, `ssai/`, `csai/`; see
+  `tsconfig.json`). There are no `.ts` files and nothing is emitted, so there
+  is still no build step. `strict` is off: the check finds wrong calls and
+  missing properties, not missing types. When it can't guess a type (often a
+  destructured `{ ... } = {}` parameter), add a short JSDoc `@param` instead
+  of rewriting the code. The dashboard's React code is not type checked: it
+  would need React types and gives hundreds of findings; Biome still lints it.
 
 ### `*.ci-check.mjs` scripts
 

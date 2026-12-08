@@ -141,11 +141,12 @@ broadcast.announce();
 // it unset. `depends`, `mimetype`, and `eventType` aren't modeled by @moq/msf yet
 // (its TrackSchema doesn't declare them), so they ride along on the wire via
 // Msf.encode()'s plain object spread but would be stripped by a strict
-// Msf.decode() -- read raw by debug-subscriber.mjs for now.
+// Msf.decode() -- read raw by debug-subscriber.mjs for now. Hence the `any` cast:
+// the type check would reject these fields too.
 //
 // "events" depends on "mediatime", a real co-published track (see below) --
 // not the content broadcast's name, which was never a valid track reference.
-const catalogBytes = Msf.encode({
+const catalogBytes = Msf.encode(/** @type {any} */ ({
     tracks: [
         {
             name: "events",
@@ -176,7 +177,7 @@ const catalogBytes = Msf.encode({
             isLive: true,
         },
     ],
-});
+}));
 
 // Tracks are created up front, and @moq/net serves every subscriber from them: a new
 // subscriber starts at the newest group, from its first frame. The catalog is one group
@@ -301,7 +302,7 @@ function publishAdOnce(broadcastName) {
     ffmpeg.stdout.pipe(moq.stdin);
     // Without these handlers, a missing binary or a closed pipe would crash this script
     // and stop all signaling, not only this ad.
-    for (const [name, proc] of [["ffmpeg", ffmpeg], ["moq", moq]]) {
+    for (const [name, proc] of /** @type {const} */ ([["ffmpeg", ffmpeg], ["moq", moq]])) {
         proc.on("error", (err) => log(`ad publish: ${name} failed: ${err.message}`));
     }
     moq.stdin.on("error", () => {});

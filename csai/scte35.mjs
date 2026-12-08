@@ -125,12 +125,12 @@ function segmentationDescriptor({
  * Builds a complete splice_info_section (time_signal + one segmentation_descriptor),
  * CRC included, ready to be wrapped in a PES packet.
  *
- * @param {object} opts
- * @param {number} opts.segmentationEventId - 32-bit event id (unique per Break Start/End pair)
- * @param {number} opts.segmentationTypeId - a SEGMENTATION_TYPE value
- * @param {bigint} opts.ptsTime - 33-bit PTS (90kHz ticks) the cue applies at
- * Any other properties (delivery/blackout flags, UPID) are forwarded as-is to
- * segmentationDescriptor() -- see buildProgramBlackoutOverrideSection.
+ * @param {{ segmentationEventId: number, segmentationTypeId: number, ptsTime: bigint, [flag: string]: any }} opts
+ * - segmentationEventId: 32-bit event id (unique per Break Start/End pair)
+ * - segmentationTypeId: a SEGMENTATION_TYPE value
+ * - ptsTime: 33-bit PTS (90kHz ticks) the cue applies at
+ * Any other properties (delivery/blackout flags, UPID, duration) are forwarded
+ * as-is to segmentationDescriptor() -- see buildProgramBlackoutOverrideSection.
  * @returns {Buffer}
  */
 export function buildTimeSignalSection({ segmentationEventId, segmentationTypeId, ptsTime, ...descriptorFlags }) {

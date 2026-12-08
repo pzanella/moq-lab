@@ -34,6 +34,13 @@ let cursor = 0; // strictly-increasing index into `lines` -- enforces ordering
 // swapped out of order *within* a pass can still be "found" by matching the
 // analogous line from the *next* pass instead (passes repeat the same event
 // sequence), silently passing instead of catching the reorder.
+/**
+ * @template T
+ * @param {(line: string) => T | null} matcher
+ * @param {string} label
+ * @param {number} [limit]
+ * @returns {T | null}
+ */
 function next(matcher, label, limit = lines.length) {
     for (let i = cursor; i < limit; i++) {
         const m = matcher(lines[i]);
@@ -101,11 +108,11 @@ function runOnePass(passLabel) {
         }, `${passLabel}: break=${breakIndex} start`, limit);
         if (start) checkExact(`${passLabel}: break=${breakIndex} start streamSecs`, start.streamSecs, base + AD_BREAK_EVERY);
 
-        for (const [event, pct] of [
+        for (const [event, pct] of /** @type {const} */ ([
             ["first_quartile", 0.25],
             ["midpoint", 0.5],
             ["third_quartile", 0.75],
-        ]) {
+        ])) {
             const found = next((l) => {
                 const m = l.match(
                     new RegExp(`break=${breakIndex} \\| ${event}\\s*\\| ${Math.round(pct * 100)}% \\| streamSecs=([\\d.]+)`),

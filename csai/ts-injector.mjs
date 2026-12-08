@@ -223,7 +223,7 @@ function augmentedPmtBytes(continuityCounter) {
 const CYCLE_SECS = AD_BREAK_EVERY + AD_BREAK_LENGTH;
 // Queued TS packets to splice in after the current packet -- an array, not a
 // single slot, since a Break cue and the blackout cue can share a tick.
-let pendingCues = [];
+const pendingCues = [];
 
 // How often to repeat the splice_null() heartbeat on the SCTE-35 PID (see
 // enqueueHeartbeat below) once the stream is running -- independent of, and
@@ -332,6 +332,7 @@ function fireBreakCue(segmentationTypeId, segmentationEventId, label, streamSecs
     enqueueCue(section, `${label} (event_id=0x${segmentationEventId.toString(16)}, pts=${ptsTime}, pid=${scte35Pid})`);
 }
 
+/** @param {{ blackedOut: boolean, alternateUpid?: string }} cue */
 function fireBlackoutCue({ blackedOut, alternateUpid }, streamSecs) {
     const ptsTime = BigInt(Math.round(streamSecs * 90000)) % 2n ** 33n;
     const section = buildProgramBlackoutOverrideSection({ segmentationEventId: BLACKOUT_EVENT_ID, ptsTime, blackedOut, alternateUpid });

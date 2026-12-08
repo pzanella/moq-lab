@@ -53,6 +53,7 @@ export default function App() {
     const monitorRef = useRef(null);
     const pendingLines = useRef([]);
     const latestIngest = useRef(null);
+    const latestClockOffset = useRef(null);
     const [relay, setRelay] = useRelay(Boolean(config));
     // stream.sh --cluster: the edge this page plays from. It starts on edge 1 and
     // moves when its edge stops (see lib/cluster.js).
@@ -79,6 +80,10 @@ export default function App() {
         // changes, and it soon stops changing. That first sample often arrives
         // before the config, so hand it to the new monitor here.
         if (latestIngest.current) monitor.setIngest(latestIngest.current);
+        // Same for the clock offset: it is measured only every CLOCK_RESYNC_MS, so
+        // a monitor made later (a new edge in --cluster) would count latency with
+        // no offset until the next sync.
+        if (latestClockOffset.current !== null) monitor.setClockOffset(latestClockOffset.current);
         monitorRef.current = monitor;
         return () => monitor.close();
     }, [config, relayUrl]);
@@ -117,6 +122,7 @@ export default function App() {
             measureClockOffset().then(
                 ({ offset }) => {
                     if (cancelled) return;
+                    latestClockOffset.current = offset;
                     setClockOffset(offset);
                     monitorRef.current?.setClockOffset(offset);
                 },
@@ -128,7 +134,7 @@ export default function App() {
             cancelled = true;
             clearInterval(timer);
         };
-    }, [config]);
+    }, []);
 
     const onRendition = useCallback((e) => monitorRef.current?.setRendition(e.target.value), []);
 
@@ -207,10 +213,11 @@ export default function App() {
                             {format && !format.playable && " · not playable in @moq/watch"}
                         </StatusBadge>
                     </span>
-                    {/* A full reload: the switch must act before any session connects. */}
+                    {/* A full reload: the switch must act before any session connects.
+                        These are links, not toggle buttons, so no aria-pressed: the
+                        link text already says if the switch is on. */}
                     <a
                         href={withForcedWebSocket(window.location.href, !FORCED_WEBSOCKET)}
-                        aria-pressed={FORCED_WEBSOCKET}
                         title="Reload the page with or without ?transport=websocket"
                         className={`rounded-md border px-2.5 py-1 text-xs hover:text-ink ${FORCED_WEBSOCKET ? "border-warning/40 bg-warning/10 text-ink" : "border-line bg-surface-2 text-ink-2"}`}
                     >
@@ -218,7 +225,6 @@ export default function App() {
                     </a>
                     <a
                         href={withForcedProtocol(window.location.href, FORCED_PROTOCOL ? null : DEFAULT_IETF_VERSION)}
-                        aria-pressed={Boolean(FORCED_PROTOCOL)}
                         title={`Reload the page with or without ?protocol=${FORCED_PROTOCOL ?? DEFAULT_IETF_VERSION}`}
                         className={`rounded-md border px-2.5 py-1 text-xs hover:text-ink ${FORCED_PROTOCOL ? "border-warning/40 bg-warning/10 text-ink" : "border-line bg-surface-2 text-ink-2"}`}
                     >

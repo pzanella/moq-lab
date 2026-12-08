@@ -12,7 +12,9 @@ function box(type, ...parts) {
 
 function u32(...values) {
     const buf = Buffer.alloc(4 * values.length);
-    values.forEach((v, i) => buf.writeUInt32BE(v, 4 * i));
+    values.forEach((v, i) => {
+        buf.writeUInt32BE(v, 4 * i);
+    });
     return buf;
 }
 

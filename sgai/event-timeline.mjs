@@ -69,6 +69,11 @@ export function adEnd(m, eventId) {
 // same eventId -- once with blackedOut: true (+ alternateUpid, if the
 // affiliate should switch to alternate content) to start the blackout, once
 // with blackedOut: false to restore normal distribution.
+/**
+ * @param {any} m
+ * @param {number} eventId
+ * @param {{ blackedOut?: boolean, alternateUpid?: string }} [opts]
+ */
 export function programBlackoutOverride(m, eventId, { blackedOut, alternateUpid } = {}) {
     const data = {
         segmentation_type_id: SEGMENTATION_TYPE.PROGRAM_BLACKOUT_OVERRIDE,
