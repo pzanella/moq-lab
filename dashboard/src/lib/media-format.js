@@ -1,6 +1,6 @@
 // Which media format a broadcast uses, read from its hang catalog
 // (catalog.json). Each video and audio rendition has a `container.kind`; see
-// README.md "Media formats" for what each kind is.
+// docs/media-formats.md for what each kind is.
 
 // Every kind @moq/watch 0.6 decodes. A catalog with no `container` means
 // "legacy": that is hang's default.

@@ -2,7 +2,7 @@
 
 Thanks for considering a contribution. This is a small, self-contained
 sandbox, so the bar is: keep it simple, keep it self-contained, and keep the
-README in sync with what the code actually does.
+docs in sync with what the code actually does.
 
 ## Getting set up
 
@@ -37,7 +37,7 @@ Try the sandbox before changing it, so you have a baseline to compare against:
 
 ## Project layout
 
-See [README.md](README.md#project-layout) for the full breakdown of what runs
+See [docs/architecture.md](docs/architecture.md#project-layout) for the full breakdown of what runs
 inside Podman (`run-stream.sh`, `lib/`, `ssai/`, `csai/`, `sgai/`) versus on
 the host (`stream.sh`, and the optional `sgai/debug-subscriber.mjs`). `dashboard/` is the exception to the no-build-step
 rule below: it's a React + Vite app with its own `package.json`, built in
@@ -77,9 +77,12 @@ its own `Containerfile` stage. Its container-side half
   available" when one is behind. It closes the issue again once all pins are
   up to date. Dependabot (`.github/dependabot.yml`) opens weekly PRs for the
   GitHub Actions and the other npm packages. It skips `@moq/*` on purpose.
-- **Update README.md in the same PR.** Behavior changes (new flags, new
-  broadcast names, changed defaults) must be reflected in the relevant
-  section — this repo has no separate docs site, the README is the docs.
+- **Update the docs page in the same PR.** Behavior changes (new flags, new
+  broadcast names, changed defaults) must be reflected in the relevant page
+  in `docs/` (one page per topic), and in `docs/flags.md` for a new flag.
+  Keep `README.md` short: add a line to its tables or links only for a new
+  feature. `node --test` checks that relative links and `#anchors` in every
+  Markdown file still work (`test/docs-links.test.mjs`).
 - **Update CHANGELOG.md in the same PR.** Every dependency bump and every
   user-visible change (new flag, new file, behavior fix) gets an entry —
   see CHANGELOG.md's own header for what a good entry looks like.

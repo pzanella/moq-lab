@@ -10,7 +10,7 @@
 #                      (.m3u8), or a DASH manifest (.mpd), on demand or live --
 #                      instead of assets/<name>.mp4. <name> then only names the
 #                      broadcast (default: live). Not available with --ssai-mode.
-#                      See README.md "Stream from a URL".
+#                      See docs/stream-from-url.md.
 # --ad-break-every N   Seconds of content between ad breaks (default: 30). Shared by
 #                      --ssai-mode, --csai-mode, and --sgai-mode.
 # --ad-break-length N  CSAI only: seconds between the Break Start and Break End SCTE-35
@@ -19,7 +19,7 @@
 # --sgai-mode          Server-Guided Ad Insertion: content and ad are published as
 #                      independent MoQ broadcasts, and a Node process in the
 #                      container publishes SCTE-35-shaped Event Timeline signaling
-#                      on a third broadcast. See README.md section 7. The ad break's own length is
+#                      on a third broadcast. See docs/modes/sgai.md. The ad break's own length is
 #                      always assets/ad.mp4's real duration (auto-detected via ffprobe,
 #                      minus a small pipeline-latency margin) -- to test a different ad
 #                      break length, use a different ad.mp4.
@@ -35,38 +35,38 @@
 # --auth-key FILE      Like --auth, but sign with this key (a JWK file, e.g. from
 #                      `moq auth generate`), so tokens stay valid across runs.
 # --dashboard          Also serve the real-time monitoring web UI (dashboard/) from the
-#                      container, on http://localhost:8080. See README.md "Dashboard".
+#                      container, on http://localhost:8080. See docs/dashboard.md.
 # --dashboard-port N   Like --dashboard, on port N instead of 8080.
 # --compare-hls        With --dashboard: also serve the same stream as HLS (with
 #                      `moq export hls`) and play MoQ and HLS side by side in the
 #                      dashboard, each with its latency. Not with the ad modes.
-#                      See README.md "MoQ vs HLS".
+#                      See docs/compare-hls.md.
 # --netem PROFILE      Shape the network between the relay and its viewers: mobile,
 #                      lossy, congested, satellite, udp-blocked, or off (see lib/netem.mjs). With
 #                      --dashboard, you can switch profiles there while the stream runs.
-#                      See README.md "Network lab".
+#                      See docs/network-lab.md.
 # --cluster          Run the relay as a small CDN: an origin relay (the publisher
 #                      connects to it) and two edge relays on --port+1 and --port+2,
 #                      linked with moq-relay's [cluster] config. Viewers connect to
 #                      an edge. With --dashboard, you can stop and start an edge to
-#                      see failover. Not with --netem. See README.md "Relay cluster".
+#                      see failover. Not with --netem. See docs/cluster.md.
 # --live               No file: the container waits for a live push from OBS or
 #                      ffmpeg, over RTMP (rtmp://localhost:1935/live, any stream
 #                      key) or SRT (srt://localhost:9000?streamid=live), and publishes it to the
 #                      relay. <name> names the broadcast (default: live). Not with
-#                      --source, --abr-ladder, or the ad modes. See README.md "Live ingest".
+#                      --source, --abr-ladder, or the ad modes. See docs/live-ingest.md.
 # --rtmp-port N        With --live: the host port for RTMP (default: 1935).
 # --srt-port N         With --live: the host port for SRT (default: 9000).
 # --format F         The container of the media tracks: cmaf (default, fMP4 into
 #                      `moq import fmp4`) or legacy (MPEG-TS into `moq import ts`).
 #                      loc is refused: moq-cli 0.14.20 can't publish it. Base
-#                      pipeline only (no ad mode, not with --live). See README.md
-#                      "Media formats".
+#                      pipeline only (no ad mode, not with --live). See
+#                      docs/media-formats.md.
 # --dvr [SECONDS]      Keep SECONDS (default: 60) of past groups in the relay, so a
 #                      player can watch behind live and a FETCH can still get an
 #                      old group. With --dashboard, the player gets "◀ 10 s" and
 #                      "Live" buttons. Base pipeline only (no ad mode). See
-#                      README.md "Rewind (DVR)".
+#                      docs/dvr.md.
 set -euo pipefail
 
 # Yellow only when stderr is an actual terminal -- keeps piped/redirected output
@@ -155,7 +155,7 @@ fi
 case "$FORMAT" in
     cmaf|legacy) ;;
     loc)
-        echo "--format loc: moq-cli 0.14.20 can't publish LOC. \`moq import\` picks the container from its input (fmp4 gives cmaf, ts gives legacy) and has no option for LOC; only moq-dev's GStreamer plugin writes it. @moq/watch 0.6 could play it. See README.md \"Media formats\"." >&2
+        echo "--format loc: moq-cli 0.14.20 can't publish LOC. \`moq import\` picks the container from its input (fmp4 gives cmaf, ts gives legacy) and has no option for LOC; only moq-dev's GStreamer plugin writes it. @moq/watch 0.6 could play it. See docs/media-formats.md." >&2
         exit 1
         ;;
     *)
@@ -205,7 +205,7 @@ if [ -n "$SOURCE" ]; then
 fi
 
 # --ad-break-length only drives CSAI's Break Start/End cue spacing. SSAI and SGAI always
-# use assets/ad.mp4's own real duration (see README.md section 7), so a value passed here
+# use assets/ad.mp4's own real duration (see docs/modes/sgai.md), so a value passed here
 # would be silently discarded further down -- warn instead of doing that quietly.
 if [ "$AD_BREAK_LENGTH_SET" = true ] && [ "$CSAI" != true ]; then
     warn "--ad-break-length only applies to --csai-mode; ignored here (SSAI/SGAI always use assets/ad.mp4's real duration)."
@@ -404,9 +404,9 @@ FORMAT_ARGS=(-e "MOQ_LAB_FORMAT=$FORMAT")
 # run-stream.sh reads the DVR window from MOQ_LAB_DVR (empty: off).
 if [ -n "$DVR" ]; then
     FORMAT_ARGS+=(-e "MOQ_LAB_DVR=$DVR")
-    echo "DVR: the relay keeps ${DVR}s of past groups (see README.md \"Rewind (DVR)\")." >&2
+    echo "DVR: the relay keeps ${DVR}s of past groups (see docs/dvr.md)." >&2
 fi
-[ "$FORMAT" != cmaf ] && echo "Media format: $FORMAT (see README.md \"Media formats\")." >&2
+[ "$FORMAT" != cmaf ] && echo "Media format: $FORMAT (see docs/media-formats.md)." >&2
 
 # tc needs NET_ADMIN, inside the container's own network namespace only. Without
 # --netem the container doesn't get it.
