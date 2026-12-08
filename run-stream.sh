@@ -72,6 +72,29 @@ if [ "$FORMAT" != cmaf ] && { [ "$SSAI" = true ] || [ "$CSAI" = true ] || [ "$SG
     exit 1
 fi
 
+# Set by stream.sh --dvr: how many seconds of past groups the relay keeps, so a
+# player can watch behind live and a FETCH can still get an old group. Two
+# settings must agree, and each one alone is not enough:
+# - `moq import --max-age` is the retention the publisher declares on its media
+#   tracks (hang's default is 30s). Relays keep a non-latest group fetchable for
+#   that long, in media time.
+# - the relay's [cache] duration is a wall-clock limit (also 30s by default): a
+#   group nobody read or wrote for that long is dropped, whatever the track asks.
+# Empty means off: both stay at their 30s defaults.
+DVR="${MOQ_LAB_DVR:-}"
+IMPORT_ARGS=()
+if [ -n "$DVR" ]; then
+    if ! [[ "$DVR" =~ ^[0-9]+$ ]] || [ "$DVR" -lt 1 ]; then
+        echo "Unknown DVR window '$DVR' (expected a number of seconds)." >&2
+        exit 1
+    fi
+    if [ "$SSAI" = true ] || [ "$CSAI" = true ] || [ "$SGAI" = true ]; then
+        echo "--dvr only works with the base pipeline (no ad mode)." >&2
+        exit 1
+    fi
+    IMPORT_ARGS=(--max-age "${DVR}s")
+fi
+
 # Set by stream.sh --netem: shapes what the relay sends to its viewers with one of
 # lib/netem.mjs's profiles. Applied before the relay starts, so no viewer ever sees
 # the unshaped network, and before the dashboard server starts, which inherits
@@ -115,7 +138,7 @@ if [ -n "$DASHBOARD_PORT" ]; then
         --mode "$DASHBOARD_MODE" --abr-ladder "$ABR_LADDER" \
         --relay-internal "$RELAY_INTERNAL" ${CLUSTER_ARGS[@]+"${CLUSTER_ARGS[@]}"} \
         --log-file "$DASHBOARD_LOG" --ingest-file "$MOQ_LAB_INGEST_CLOCK" \
-        ${HLS_ARGS[@]+"${HLS_ARGS[@]}"} &
+        --dvr "${DVR:-0}" ${HLS_ARGS[@]+"${HLS_ARGS[@]}"} &
 fi
 
 # Set by stream.sh --source: $INPUT is then an http(s) URL to an MP4, HLS, or
@@ -204,6 +227,23 @@ listen = "${RELAY_INTERNAL}"
 [stats]
 enabled = true
 EOF
+    if [ -n "$DVR" ]; then
+        printf '\n# stream.sh --dvr: keep past groups for this long.\n[cache]\nduration = "%ss"\n' "$DVR" >> /tmp/relay.toml
+    fi
+}
+
+# With --dvr, one headless subscriber stays on the broadcast for the whole run.
+# The relay only caches the tracks someone is subscribed to: with no viewer, a
+# FETCH goes back to the publisher (moq-cli), which keeps its own groups for 30s
+# only. Like the HLS bridge, it lives as long as the container, and it tries
+# again until the broadcast is announced.
+start_dvr_keeper() {
+    [ -n "$DVR" ] || return 0
+    while true; do
+        moq --connect "$RELAY_URL" --broadcast "$BROADCAST" export fmp4 > /dev/null 2>&1 || true
+        sleep 1
+    done &
+    echo "DVR: the relay keeps ${DVR}s of past groups of '$BROADCAST'." >&2
 }
 
 # Usage: run_edge N PORT. Keeps edge relay N running until the container stops.
@@ -298,9 +338,11 @@ if [ "${MOQ_LAB_LIVE:-}" = true ]; then
         moq --connect "$RELAY_URL" --broadcast "$BROADCAST" export hls --listen "127.0.0.1:${HLS_PORT}" &
     fi
 
-    moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import rtmp --listen "[::]:1935" &
+    start_dvr_keeper
+
+    moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import ${IMPORT_ARGS[@]+"${IMPORT_ARGS[@]}"} rtmp --listen "[::]:1935" &
     LIVE_PIDS+=($!)
-    moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import srt --listen "[::]:9000" &
+    moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import ${IMPORT_ARGS[@]+"${IMPORT_ARGS[@]}"} srt --listen "[::]:9000" &
     LIVE_PIDS+=($!)
 
     echo "Relay ready. Waiting for a live push to '$BROADCAST':" >&2
@@ -435,6 +477,8 @@ if [ -n "${HLS_PORT:-}" ]; then
     echo "HLS: serving '$BROADCAST' at /hls/${BROADCAST}/master.m3u8 on the dashboard." >&2
 fi
 
+start_dvr_keeper
+
 # Publishes the (looped) content video as a single MoQ broadcast. Shared by the
 # plain path and SGAI mode, where content is published unspliced alongside a
 # separately-published ad broadcast.
@@ -477,11 +521,11 @@ publish_content() {
         ffmpeg -hide_banner "${FFMPEG_SOURCE_ARGS[@]}" -re "${SOURCE_OPTS[@]}" -i "$INPUT" \
             "${FFMPEG_ARGS[@]}" "${mux_args[@]}" |
             node /usr/local/bin/dashboard/server/ingest-tap.mjs "$import_input" |
-            moq --connect "$RELAY_URL" --broadcast "$broadcast" import "$import_input"
+            moq --connect "$RELAY_URL" --broadcast "$broadcast" import ${IMPORT_ARGS[@]+"${IMPORT_ARGS[@]}"} "$import_input"
     else
         ffmpeg -hide_banner "${FFMPEG_SOURCE_ARGS[@]}" -re "${SOURCE_OPTS[@]}" -i "$INPUT" \
             "${FFMPEG_ARGS[@]}" "${mux_args[@]}" |
-            moq --connect "$RELAY_URL" --broadcast "$broadcast" import "$import_input"
+            moq --connect "$RELAY_URL" --broadcast "$broadcast" import ${IMPORT_ARGS[@]+"${IMPORT_ARGS[@]}"} "$import_input"
     fi
 }
 

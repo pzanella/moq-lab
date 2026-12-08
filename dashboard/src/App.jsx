@@ -247,7 +247,7 @@ export default function App() {
                     />
                 </Suspense>
             ) : (
-                config && <Player config={config} relayUrl={relayUrl} />
+                config && <Player config={config} relayUrl={relayUrl} video={s.video} />
             )}
 
             {config?.live && <LiveIngest live={config.live} />}
