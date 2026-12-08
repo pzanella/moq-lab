@@ -11,6 +11,7 @@ import { fetchConfig, measureClockOffset, relayUrlFor, subscribeEvents } from ".
 import { playerEdge } from "./lib/cluster.js";
 import { DASH, duration, fixed, grade, gradeFps, mbps, THRESHOLDS } from "./lib/format.js";
 import { StreamMonitor } from "./lib/monitor.js";
+import { DEFAULT_IETF_VERSION, forcedProtocol, protocolLabel, withForcedProtocol } from "./lib/protocol.js";
 import { forcesWebSocket, transportLabel, withForcedWebSocket } from "./lib/transport.js";
 
 // Loaded only with --compare-hls, so hls.js stays out of the main bundle.
@@ -38,6 +39,7 @@ const CONNECTION = {
 
 // main.jsx already acted on it; read once, a toggle reloads the page.
 const FORCED_WEBSOCKET = forcesWebSocket(window.location.search);
+const FORCED_PROTOCOL = forcedProtocol(window.location.search);
 
 export default function App() {
     const [config, setConfig] = useState(null);
@@ -146,6 +148,9 @@ export default function App() {
     const transport = transportLabel(s.connection.transport);
     // WebSocket works, but it is the fallback: TCP adds head-of-line blocking.
     const transportStatus = !transport ? "idle" : s.connection.transport === "websocket" ? "warning" : "good";
+    const protocol = protocolLabel(s.connection.version);
+    // Both families work with this relay, so both are green; the label tells them apart.
+    const protocolStatus = protocol ? "good" : "idle";
 
     const rttStatus = grade(s.rtt, ...THRESHOLDS.rtt);
     const lossStatus = grade(s.loss, ...THRESHOLDS.loss);
@@ -195,6 +200,7 @@ export default function App() {
                         {conn.label}
                     </StatusBadge>
                     <StatusBadge status={transportStatus}>Transport: {transport ?? "none yet"}</StatusBadge>
+                    <StatusBadge status={protocolStatus}>Protocol: {protocol ?? "none yet"}</StatusBadge>
                     <span title={formatHint}>
                         <StatusBadge status={formatStatus}>
                             Format: {format?.label ?? "none yet"}
@@ -209,6 +215,14 @@ export default function App() {
                         className={`rounded-md border px-2.5 py-1 text-xs hover:text-ink ${FORCED_WEBSOCKET ? "border-warning/40 bg-warning/10 text-ink" : "border-line bg-surface-2 text-ink-2"}`}
                     >
                         {FORCED_WEBSOCKET ? "WebSocket forced · undo" : "Force WebSocket"}
+                    </a>
+                    <a
+                        href={withForcedProtocol(window.location.href, FORCED_PROTOCOL ? null : DEFAULT_IETF_VERSION)}
+                        aria-pressed={Boolean(FORCED_PROTOCOL)}
+                        title={`Reload the page with or without ?protocol=${FORCED_PROTOCOL ?? DEFAULT_IETF_VERSION}`}
+                        className={`rounded-md border px-2.5 py-1 text-xs hover:text-ink ${FORCED_PROTOCOL ? "border-warning/40 bg-warning/10 text-ink" : "border-line bg-surface-2 text-ink-2"}`}
+                    >
+                        {FORCED_PROTOCOL ? `${protocolLabel(FORCED_PROTOCOL)} forced · undo` : "Force IETF draft"}
                     </a>
                 </div>
             </header>

@@ -232,9 +232,17 @@ jobs:
     needs: smoke-test-podman-build
     runs-on: ubuntu-26.04
     steps:
+      # For lib/protocol-check.mjs and its @moq/net.
+      - uses: actions/checkout@v7
+
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
+
+      - name: Install pnpm dependencies
+        run: |
+          corepack enable
+          pnpm install
 
       - uses: actions/download-artifact@v8
         with:
@@ -275,6 +283,44 @@ jobs:
             }
           "
           podman rm -f ci-base
+
+      # Each MoQ wire protocol version against the same relay: moq-lite and the IETF
+      # moq-transport drafts. lib/protocol-check.mjs uses @moq/net over WebSocket
+      # (Node has no WebTransport); moq-cli's --connect-version uses QUIC, and is the
+      # only client here that can force draft-14. See README, "Wire protocols".
+      - name: Smoke test -- wire protocols
+        run: |
+          podman run -d --name ci-protocols --init \
+            -v "$PWD/assets/ci-test.mp4:/media/input.mp4:ro" \
+            -p 15451:15451/udp -p 15451:15451/tcp \
+            moq-lab /media/input.mp4 ci-test.hang false 15451 false 30 false 6
+
+          ok=false
+          for _ in $(seq 1 30); do
+            if curl -sf http://localhost:15451/announced 2>/dev/null | grep -q "ci-test.hang"; then
+              ok=true; break
+            fi
+            sleep 1
+          done
+          if [ "$ok" != true ]; then
+            echo "broadcast never announced"; podman logs ci-protocols; exit 1
+          fi
+
+          fail=0
+          node lib/protocol-check.mjs http://localhost:15451/ ci-test.hang || fail=1
+          for version in moq-lite-06 moq-transport-14 moq-transport-17 moq-transport-21; do
+            if podman exec -e NO_COLOR=1 ci-protocols timeout 20 moq --connect http://127.0.0.1:15451/ \
+                --connect-version "$version" --broadcast ci-test.hang fetch catalog.json 2>/tmp/moq.log \
+                | grep -q '"video"' && grep -q "version=$version" /tmp/moq.log; then
+              echo "ok   moq-cli $version over QUIC"
+            else
+              echo "FAIL moq-cli $version over QUIC"; cat /tmp/moq.log; fail=1
+            fi
+          done
+
+          [ "$fail" -eq 0 ] || podman logs ci-protocols
+          podman rm -f ci-protocols
+          exit "$fail"
 
   # stream.sh --format: the base pipeline once per container moq-cli 0.14.20 can
   # publish (cmaf, the default, and legacy), single stream and ABR ladder. Both

@@ -12,6 +12,16 @@ any breaking changes worth flagging for the next person to bump.
 ## Unreleased
 
 ### Added
+- Wire protocols: the dashboard shows which MoQ protocol its session speaks
+  in a **Protocol** badge next to **Transport**: `moq-lite-06` (the default)
+  or `moq-transport-draft-NN` (the IETF draft). **Force IETF draft** reloads
+  the page with `?protocol=moq-transport-21`; any version from moq-lite-03 to
+  -06 and moq-transport-15 to -22 works in the URL. New
+  `lib/protocol-check.mjs` connects once per version and reads the catalog
+  and a video frame; CI runs it, and moq-cli with `--connect-version` (QUIC,
+  including draft-14), in the base smoke test. All versions work against
+  moq-relay 0.17.19. `@moq/net` 0.4.8 can't reach draft-14 (it is chosen in
+  SETUP, where `@moq/net` offers moq-lite-02 first). README, "Wire protocols".
 - The weekly upstream check (`.github/scripts/upstream-check.sh`) now also
   reports new `@moq/watch` and `@moq/publish` releases. Dependabot skips
   `@moq/*`, so before this nothing told you about them.
