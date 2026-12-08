@@ -495,13 +495,19 @@ jobs:
               curl -s -m 1 -o /dev/null -w "%{http_code}" \
                 "http://localhost:15451/fetch/ci-test.hang/0.m4s?group=$1" || true
             }
+            # Only a 200 counts: before the broadcast is announced, the relay
+            # answers other errors for every group.
             live_group() {
               local g
               for g in $(seq 40 -1 0); do
-                if [ "$(status "$g")" != 404 ] && [ "$(status "$g")" != 000 ]; then echo "$g"; return; fi
+                if [ "$(status "$g")" = 200 ]; then echo "$g"; return; fi
               done
               echo -1
             }
+            for _ in $(seq 1 30); do
+              curl -sf http://localhost:15451/announced 2>/dev/null | grep -q "ci-test.hang" && break
+              sleep 1
+            done
             for _ in $(seq 1 60); do
               live=$(live_group)
               [ "$live" -ge 10 ] && break
