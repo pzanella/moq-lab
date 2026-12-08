@@ -20,6 +20,7 @@
   ],
   "scripts": {
     "stream": "./stream.sh",
+    "lint": "biome lint && tsc -p .",
     "test": "node --test 'test/*.test.mjs'"
   },
   "dependencies": {
@@ -33,6 +34,9 @@
   },
   "devDependencies": {
     "@astronautlabs/scte35": "0.1.1",
-    "reflect-metadata": "^0.2.2"
+    "@biomejs/biome": "2.6.10",
+    "@types/node": "^24.19.4",
+    "reflect-metadata": "^0.2.2",
+    "typescript": "^7.0.2"
   }
 }

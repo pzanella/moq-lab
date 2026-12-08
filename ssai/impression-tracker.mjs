@@ -17,7 +17,7 @@ if (process.argv[3] === undefined) {
     process.exit(1);
 }
 const AD_BREAK_LENGTH = Number(process.argv[3]);
-if (isNaN(AD_BREAK_LENGTH) || AD_BREAK_LENGTH <= 0) {
+if (Number.isNaN(AD_BREAK_LENGTH) || AD_BREAK_LENGTH <= 0) {
     process.stderr.write(`[SSAI] error: invalid adBreakLength: ${process.argv[3]}\n`);
     process.exit(1);
 }

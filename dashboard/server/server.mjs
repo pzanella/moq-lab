@@ -109,6 +109,7 @@ function broadcastEvent(event, data) {
 
 // Rust binaries usually drop colors when not on a TTY, but a tee'd stream can
 // still carry some -- the browser renders plain text.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: \x1b (ESC) starts every ANSI escape code.
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 
 function pushLogLine(text) {

@@ -87,6 +87,10 @@ export function filterProtocols(offered, alpn) {
 // WebSocketStream constructors and removes every other ALPN from the handshake.
 // The relay then has one choice. Like hideWebTransport, it changes every session
 // on the page (monitor, player, webcam), so call it before anything connects.
+/**
+ * @param {string} name
+ * @param {Record<string, any>} [scope] - globalThis, or a stand-in object in Node
+ */
 export function restrictProtocols(name, scope = globalThis) {
     const alpn = FORCEABLE_VERSIONS[name];
     if (!alpn) throw new Error(`cannot force MoQ version ${name}`);
@@ -101,7 +105,7 @@ export function restrictProtocols(name, scope = globalThis) {
         });
     };
     // new WebTransport(url, { protocols }) and new WebSocketStream(url, { protocols })
-    const fixOptions = ([url, options = {}, ...rest]) => [
+    const fixOptions = (/** @type {any[]} */ [url, options = {}, ...rest]) => [
         url,
         options.protocols ? { ...options, protocols: filterProtocols(options.protocols, alpn) } : options,
         ...rest,

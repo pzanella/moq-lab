@@ -16,9 +16,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # pnpm must be on PATH before setup-node, so setup-node can cache its store.
+      # The pnpm version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v6
+
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
+          cache: pnpm
 
       - name: Shellcheck
         uses: ludeeus/action-shellcheck@2.0.0
@@ -31,10 +36,18 @@ jobs:
           find . -name node_modules -prune -o -name '*.mjs' -print \
             | xargs -n1 node --check
 
-      # Fast checks of the pure modules (no Podman, no pnpm install): they fail
-      # in seconds, before the slow smoke tests below even start.
+      # Fast checks of the pure modules (no Podman): they fail in seconds, before
+      # the slow smoke tests below even start.
       - name: Unit tests
         run: node --test 'test/*.test.mjs'
+
+      # Biome (lint only, no formatting) and tsc --checkJs on the root .mjs code.
+      # See CONTRIBUTING.md, "Lint and type check".
+      - name: Install pnpm dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint and type check
+        run: pnpm lint
 
       # CONTRIBUTING.md, "Bump pinned versions together": the same version must
       # be pinned everywhere it appears.

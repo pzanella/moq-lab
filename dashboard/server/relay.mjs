@@ -73,6 +73,7 @@ function total(rows, name, role) {
 // One relay's internal listener, polled once per second. `latest` holds the
 // numbers the card shows; `prev` the counters of the poll before, for rates.
 function createNode(internal) {
+    /** @type {{ latest: Record<string, any>, up: boolean, prev: any, poll?: () => Promise<void> }} */
     const node = { latest: { error: "Waiting for the relay" }, up: false, prev: null };
 
     async function get(path) {
@@ -256,6 +257,7 @@ export function createRelay({ internal, relayPort, broadcast, jwt, log, edges = 
     poll();
 
     function snapshot() {
+        /** @type {Record<string, any>} */
         const snap = { ...origin.latest, viewers: viewers.size, maxViewers: MAX_VIEWERS, history };
         if (edgeNodes.length) {
             const counts = viewerCounts();

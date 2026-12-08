@@ -26,7 +26,8 @@ class InsecureWebSocket extends NodeWebSocket {
 }
 
 if (typeof globalThis.WebSocket === "undefined") {
-    globalThis.WebSocket = InsecureWebSocket;
+    // The ws class works for @moq/net, but its type differs from the DOM one.
+    globalThis.WebSocket = /** @type {any} */ (InsecureWebSocket);
 }
 
 if (typeof Promise.withResolvers !== "function") {
@@ -48,6 +49,7 @@ const Moq = await import("@moq/net");
  * `publish` serves the broadcasts of an Origin.Producer you fill; `consume` is the
  * Origin.Producer that receives the relay's broadcasts. Both are optional.
  * @param {string} url - e.g. "https://localhost:4443"
+ * @param {{ publish?: any, consume?: any }} [opts]
  */
 export async function connectRelay(url, { publish, consume } = {}) {
     return Moq.Connection.connect({ url: new URL(url), websocket: { enabled: true }, publish, consume });
@@ -62,6 +64,11 @@ export const CATALOG_TRACK_NAME = "catalog";
 // every SGAI script that consumes a broadcast it doesn't itself own.
 // `origin` is the Origin.Producer passed to connectRelay() as `consume`.
 // Resolves with the broadcast, or undefined once `signal` aborts or `timeoutMs` passes.
+/**
+ * @param {any} origin
+ * @param {string} name
+ * @param {{ signal?: AbortSignal, timeoutMs?: number }} [opts]
+ */
 export async function waitForBroadcast(origin, name, { signal, timeoutMs } = {}) {
     const request = origin.request(Moq.Path.from(name), { announced: true });
     const active = await waitForActive(request, signal, timeoutMs);
@@ -71,6 +78,11 @@ export async function waitForBroadcast(origin, name, { signal, timeoutMs } = {})
 
 // Like waitForBroadcast(), for a caller that only needs to know the broadcast is
 // there: resolves true or false, and doesn't keep the request open.
+/**
+ * @param {any} origin
+ * @param {string} name
+ * @param {{ signal?: AbortSignal, timeoutMs?: number }} [opts]
+ */
 export async function waitForAnnounced(origin, name, { signal, timeoutMs } = {}) {
     const request = origin.request(Moq.Path.from(name), { announced: true });
     try {
@@ -85,6 +97,7 @@ export async function waitForAnnounced(origin, name, { signal, timeoutMs } = {})
 async function waitForActive(request, signal, timeoutMs) {
     let timer;
     let onAbort;
+    /** @type {Promise<void>} */
     const stop = new Promise((resolve) => {
         if (timeoutMs !== undefined) timer = setTimeout(resolve, timeoutMs);
         onAbort = resolve;

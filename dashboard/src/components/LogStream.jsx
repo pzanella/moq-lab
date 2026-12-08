@@ -25,6 +25,7 @@ export function LogStream({ lines, connected, onClear }) {
         return q ? lines.filter((l) => l.text.toLowerCase().includes(q)) : lines;
     }, [lines, filter]);
 
+    // biome-ignore lint/correctness/useExhaustiveDependencies: visible is the trigger, so new lines scroll into view.
     useLayoutEffect(() => {
         const el = scrollRef.current;
         if (follow && el) el.scrollTop = el.scrollHeight;
