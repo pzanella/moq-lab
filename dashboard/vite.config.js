@@ -8,6 +8,8 @@ import { defineConfig } from "vite";
 export default defineConfig({
     plugins: [react(), tailwindcss()],
     server: {
+        // The player imports lib/ad-tracking.mjs from the repo root, one level up.
+        fs: { allow: [".."] },
         proxy: {
             "/api": process.env.DASHBOARD_API ?? "http://localhost:8080",
             "/hls": process.env.DASHBOARD_API ?? "http://localhost:8080",

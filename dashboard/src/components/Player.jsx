@@ -1,13 +1,31 @@
 import "@moq/watch/element";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DASH } from "../lib/format.js";
-import { EventTimeline, SEGMENTATION_TYPE, SEGMENTATION_TYPE_NAMES, upidBroadcast } from "../lib/sgai.js";
+import { clockTimeMillis, DASH } from "../lib/format.js";
+import {
+    AdTracker,
+    EventTimeline,
+    readCreativeRecord,
+    SEGMENTATION_TYPE,
+    SEGMENTATION_TYPE_NAMES,
+    upidBroadcast,
+} from "../lib/sgai.js";
 import { transportLabel } from "../lib/transport.js";
 import { Card } from "./Card.jsx";
 import { StatusBadge } from "./Status.jsx";
 
 const MAX_RECORDS = 12;
 const MAX_SWITCHES = 20;
+const MAX_BEACONS = 14;
+// Creative records are kept by their m for the last few breaks only.
+const MAX_CREATIVES = 4;
+
+const BEACON_STATUS = { pending: "text-ink-3", sent: "text-good", failed: "text-critical" };
+
+// Pseudonymous id for this page, added to every tracking request (draft-riedl
+// section 7.1), so the beacon sink can count one hit per viewer. Never a device id.
+function newClientId() {
+    return globalThis.crypto?.randomUUID?.().slice(0, 8) ?? Math.random().toString(36).slice(2, 10);
+}
 
 const TIMELINE_STATE = {
     connecting: { status: "warning", label: "Connecting" },
@@ -20,6 +38,8 @@ const TIMELINE_STATE = {
 // Timeline, as the SGAI-over-MOQ spec's subscriber does: Ad Start names the ad
 // broadcast, Placement Opportunity Start switches to it, Placement Opportunity End
 // switches back to the content, and a Program Blackout Override covers the content.
+// The creative record of each break (draft-riedl-moq-ad-creative-signaling-00, on
+// the "creatives" track) gives the tracking URLs, fired while the ad plays.
 export function Player({ config, relayUrl }) {
     // `seq` gives every switch its own <moq-watch> (see Watch below).
     const [view, setView] = useState({ kind: "content", broadcast: config.broadcast, seq: 0 });
@@ -29,8 +49,24 @@ export function Player({ config, relayUrl }) {
     const [records, setRecords] = useState([]);
     const [switches, setSwitches] = useState([]);
     const [transport, setTransport] = useState(null);
+    const [beacons, setBeacons] = useState([]);
     const adBroadcast = useRef(null);
     const switchedAt = useRef(null);
+    const creatives = useRef(new Map());
+    const tracker = useRef(null);
+    const clientId = useRef(null);
+    clientId.current ??= newClientId();
+
+    // A beacon is reported twice: when it goes out, and with its result.
+    const onBeacon = useCallback((beacon) => {
+        setBeacons((prev) => {
+            const i = prev.findIndex((b) => b.id === beacon.id);
+            if (i === -1) return [beacon, ...prev].slice(0, MAX_BEACONS);
+            const next = [...prev];
+            next[i] = beacon;
+            return next;
+        });
+    }, []);
 
     const switchTo = useCallback((kind, broadcast) => {
         switchedAt.current = performance.now();
@@ -40,6 +76,8 @@ export function Player({ config, relayUrl }) {
     // Switch time: from the moment the player acted on the record to the first frame
     // drawn from the new broadcast.
     const onFirstFrame = useCallback((kind) => {
+        // The first ad frame drawn is the impression moment.
+        if (kind === "ad") tracker.current?.start();
         if (switchedAt.current === null) return;
         const ms = performance.now() - switchedAt.current;
         switchedAt.current = null;
@@ -52,17 +90,34 @@ export function Player({ config, relayUrl }) {
             relayUrl,
             broadcast: config.eventsBroadcast,
             onState: setTimelineState,
+            onCreative: (record) => {
+                const creative = readCreativeRecord(record);
+                if (!creative || record.m === undefined) {
+                    console.warn("[dashboard] creative record ignored:", record);
+                    return;
+                }
+                creatives.current.set(record.m, creative);
+                for (const key of [...creatives.current.keys()].slice(0, -MAX_CREATIVES)) creatives.current.delete(key);
+            },
             onRecord: (record) => {
                 const { data } = record;
                 setRecords((prev) => [{ ...record, at: Date.now() }, ...prev].slice(0, MAX_RECORDS));
                 switch (data.segmentation_type_id) {
-                    case SEGMENTATION_TYPE.AD_START:
+                    case SEGMENTATION_TYPE.AD_START: {
                         adBroadcast.current = upidBroadcast(data.segmentation_upid_uri);
+                        // The creative record of this break carries the same m (draft-riedl
+                        // section 5.2) and arrived earlier (section 5.3).
+                        tracker.current?.stop();
+                        const creative = creatives.current.get(record.m);
+                        tracker.current = creative ? new AdTracker(creative, { clientId: clientId.current, onBeacon }) : null;
                         break;
+                    }
                     case SEGMENTATION_TYPE.PLACEMENT_OPPORTUNITY_START:
                         if (adBroadcast.current) switchTo("ad", adBroadcast.current);
                         break;
                     case SEGMENTATION_TYPE.PLACEMENT_OPPORTUNITY_END:
+                        tracker.current?.stop();
+                        tracker.current = null;
                         adBroadcast.current = null;
                         switchTo("content", config.broadcast);
                         break;
@@ -74,8 +129,12 @@ export function Player({ config, relayUrl }) {
                 }
             },
         });
-        return () => timeline.close();
-    }, [config, relayUrl, switchTo]);
+        return () => {
+            timeline.close();
+            tracker.current?.stop();
+            tracker.current = null;
+        };
+    }, [config, relayUrl, switchTo, onBeacon]);
 
     const timeline = timelineState && (TIMELINE_STATE[timelineState] ?? TIMELINE_STATE.connecting);
     const lastToAd = [...switches].reverse().find((s) => s.kind === "ad");
@@ -154,6 +213,7 @@ export function Player({ config, relayUrl }) {
                                 </li>
                             ))}
                         </ol>
+                        <AdTracking beacons={beacons} />
                     </div>
                 ) : (
                     <p className="text-xs text-ink-3">
@@ -212,6 +272,30 @@ export function Watch({ url, name, muted, paused, onFirstFrame, onFrame, onTrans
         <moq-watch ref={ref}>
             <canvas className="block aspect-video w-full" />
         </moq-watch>
+    );
+}
+
+// The tracking requests fired for the ads, newest first. "+12.3 s" is the time played
+// since the first ad frame when the request went out.
+function AdTracking({ beacons }) {
+    return (
+        <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-medium tracking-wider text-ink-3 uppercase">Ad tracking</span>
+            <ol className="flex flex-col divide-y divide-line rounded-lg border border-line bg-surface-2/60 font-mono text-xs">
+                {beacons.length === 0 && <li className="px-3 py-2 text-ink-3">No beacons yet</li>}
+                {beacons.map((b) => (
+                    <li key={b.id} className="flex justify-between gap-3 px-3 py-2" title={b.url}>
+                        <span className="truncate text-ink-2">
+                            {b.event} <span className="text-ink-3">· {b.creative}</span>
+                        </span>
+                        <span className="shrink-0 text-ink-3 tabular-nums">
+                            {clockTimeMillis(b.at)} · +{(b.elapsedMs / 1000).toFixed(1)} s ·{" "}
+                            <span className={BEACON_STATUS[b.status]}>{b.status}</span>
+                        </span>
+                    </li>
+                ))}
+            </ol>
+        </div>
     );
 }
 

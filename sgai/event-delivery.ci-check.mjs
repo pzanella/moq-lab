@@ -25,7 +25,13 @@ if (!args["publisher-log"] || !args["subscriber-log"] || !Number.isFinite(stopMs
 
 // Both scripts log "[prefix] <ISO time> <message>" (lib/log.mjs). An event is
 // "emit <name> (event_id=N, m=M)" on one side and "RECV <name> (event_id=N, m=Mms)"
-// on the other; the key is the part they share.
+// on the other; the key is the part they share. Ad creative records (the
+// "creatives" track) are "emit creative pod <id> (m=M)" and
+// "RECV creative pod <id> (m=Mms)".
+const SENT = [/^emit (.* \(event_id=\d+, m=\d+)\)$/, /^emit (creative pod \S+ \(m=\d+)\)$/];
+const RECEIVED = [/^RECV (.* \(event_id=\d+, m=\d+)ms\)$/, /^RECV (creative pod \S+ \(m=\d+)ms\)$/];
+const keyOf = (message, patterns) => patterns.map((p) => message.match(p)?.[1]).find(Boolean);
+
 const LINE = /^\[[^\]]+\] (\S+) (.*)$/;
 
 function readLog(file) {
@@ -46,11 +52,9 @@ if (subscribedAt === undefined) {
 }
 
 const sent = publisher
-    .map((l) => ({ ms: l.ms, key: l.message.match(/^emit (.* \(event_id=\d+, m=\d+)\)$/)?.[1] }))
+    .map((l) => ({ ms: l.ms, key: keyOf(l.message, SENT) }))
     .filter((e) => e.key && e.ms >= subscribedAt && e.ms <= stopMs - GRACE_MS);
-const received = new Set(
-    subscriber.map((l) => l.message.match(/^RECV (.* \(event_id=\d+, m=\d+)ms\)$/)?.[1]).filter(Boolean),
-);
+const received = new Set(subscriber.map((l) => keyOf(l.message, RECEIVED)).filter(Boolean));
 
 const lost = sent.filter((e) => !received.has(e.key));
 for (const e of lost) console.error(`LOST: ${e.key})`);
@@ -59,4 +63,8 @@ if (sent.length === 0) {
     process.exit(1);
 }
 console.log(`event delivery: ${sent.length - lost.length}/${sent.length} events received`);
+// The creative records go out once per break, at its start, so a short CI run may
+// legitimately check none of them. CI greps for the record itself in that case.
+const creativesChecked = sent.filter((e) => e.key.startsWith("creative pod ")).length;
+console.log(`  of which ad creative records: ${creativesChecked}`);
 process.exit(lost.length > 0 ? 1 : 0);

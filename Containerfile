@@ -32,6 +32,9 @@ WORKDIR /dashboard
 COPY dashboard/package.json dashboard/pnpm-lock.yaml dashboard/pnpm-workspace.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile
 COPY dashboard/ ./
+# The player imports the ad tracking helpers from the repo's lib/ (../../../lib from
+# dashboard/src/lib), shared with sgai/. Only that file is needed for the build.
+COPY lib/ad-tracking.mjs /lib/ad-tracking.mjs
 RUN pnpm build
 
 # Installs the npm packages of sgai/ (the root package.json, with the @moq/msf

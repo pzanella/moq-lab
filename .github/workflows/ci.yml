@@ -109,12 +109,19 @@ jobs:
           # The ad file doesn't exist and moq isn't installed here, so every ad
           # publish fails: this also checks that a failed ad publish doesn't stop
           # the signaling.
+          # The dashboard server is the beacon sink for the ad creative records'
+          # tracking URLs (GET /beacon/<event>). It needs no built UI for that.
+          nohup node dashboard/server/server.mjs --port 18080 --relay-port 4989 \
+            --broadcast ci-test.hang --mode sgai > /tmp/dashboard.log 2>&1 &
+          DASH_PID=$!
+
           nohup node sgai/ad-decisioning-publisher.mjs \
             --url http://localhost:4989 \
             --content-broadcast ci-test.hang --ad-broadcast ci-test-ad.hang \
             --events-broadcast ci-test-events --ad-break-every 2 --ad-break-length 2 \
             --ad-file /nonexistent.mp4 \
             --blackout-at 3 --blackout-length 2 --upid-token-template true \
+            --beacon-base http://localhost:18080/beacon \
             > /tmp/publisher.log 2>&1 &
           PUB_PID=$!
 
@@ -123,9 +130,12 @@ jobs:
           # that joins late gets the events of the current ad-break cycle again,
           # but not the ones of earlier cycles.
           sleep 1
+          # --fire-beacons: the subscriber requests the tracking URLs of each break
+          # at the times a player would, so the beacon sink gets real hits.
           nohup node sgai/debug-subscriber.mjs \
             --url "http://localhost:4989#token=XYZ789" --events-broadcast ci-test-events \
             --content-broadcast ci-test.hang --ad-broadcast ci-test-ad.hang \
+            --fire-beacons true \
             > /tmp/subscriber.log 2>&1 &
           SUB_PID=$!
 
@@ -149,11 +159,29 @@ jobs:
             "RECV Program Blackout Override"
             "would] ENFORCE blackout"
             "would] RESTORE normal delivery"
+            "creatives (eventtimeline)"
+            "RECV creative pod po-"
+            "tracking=impression,firstQuartile,midpoint,thirdQuartile,complete,podStart,podEnd"
+            "BEACON impression creative=ad-"
+            "BEACON complete creative=ad-"
+          )
+          # What the beacon sink must have logged: one line per tracking event.
+          BEACON_PATTERNS=(
+            "beacon podStart pod=po-"
+            "beacon impression pod=po-"
+            "beacon firstQuartile pod=po-"
+            "beacon midpoint pod=po-"
+            "beacon thirdQuartile pod=po-"
+            "beacon complete pod=po-"
+            "beacon podEnd pod=po-"
           )
           for _ in $(seq 1 30); do
             all_found=true
             for pattern in "${PATTERNS[@]}"; do
               grep -qF "$pattern" /tmp/subscriber.log 2>/dev/null || all_found=false
+            done
+            for pattern in "${BEACON_PATTERNS[@]}"; do
+              grep -qF "$pattern" /tmp/dashboard.log 2>/dev/null || all_found=false
             done
             [ "$all_found" = true ] && break
             sleep 1
@@ -164,14 +192,22 @@ jobs:
           kill "$PUB_PID" 2>/dev/null || true
           sleep 1
           kill "$SUB_PID" 2>/dev/null || true
+          kill "$DASH_PID" 2>/dev/null || true
 
           echo "--- publisher.log ---"; cat /tmp/publisher.log
           echo "--- subscriber.log ---"; cat /tmp/subscriber.log
+          echo "--- dashboard.log ---"; cat /tmp/dashboard.log
 
           fail=0
           for pattern in "${PATTERNS[@]}"; do
             if ! grep -qF "$pattern" /tmp/subscriber.log; then
               echo "MISSING expected log line: $pattern"
+              fail=1
+            fi
+          done
+          for pattern in "${BEACON_PATTERNS[@]}"; do
+            if ! grep -qF "$pattern" /tmp/dashboard.log; then
+              echo "MISSING expected beacon: $pattern"
               fail=1
             fi
           done
@@ -1337,8 +1373,9 @@ jobs:
           # slow one still gets real margin. "FETCH ad" needs an Ad Start record,
           # which the publisher sends after the ad publish it started is announced.
           PATTERNS=(
-            "catalog: events (eventtimeline), mediatime (mediatimeline)"
+            "catalog: events (eventtimeline), mediatime (mediatimeline), creatives (eventtimeline)"
             "MEDIATIME m="
+            "RECV creative pod po-"
             "would] FETCH ad"
             "resolved upid template"
             "RECV Program Blackout Override"

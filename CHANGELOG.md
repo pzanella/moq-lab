@@ -22,6 +22,20 @@ any breaking changes worth flagging for the next person to bump.
   including draft-14), in the base smoke test. All versions work against
   moq-relay 0.17.19. `@moq/net` 0.4.8 can't reach draft-14 (it is chosen in
   SETUP, where `@moq/net` offers moq-lite-02 first). README, "Wire protocols".
+- SGAI ad creative signaling, per draft-riedl-moq-ad-creative-signaling-00
+  (SVTA 2053-1 on an MSF Event Timeline). The Ad Decisioning Publisher now
+  also publishes a `creatives` track on `<name>-events`: one pod record per ad
+  break, with the creative id, its duration, and tracking URLs for
+  `impression`, the quartiles, `complete`, `podStart` and `podEnd`. The
+  dashboard server has a beacon sink, `GET /beacon/<event>`, that logs each hit
+  to the log stream. The dashboard player fires the tracking URLs while the ad
+  plays and shows them in a new **Ad tracking** list. `debug-subscriber.mjs
+  --fire-beacons true` does the same headless, and CI checks that every
+  creative record arrives and that the beacon sink gets all seven events.
+  Helpers and tests: `lib/ad-tracking.mjs`, `test/ad-tracking.test.mjs`. The
+  gaps (no `$remote` fetch, http beacons, no verification scripts, two
+  tracking shapes in the draft) are listed in README.md "Ad creative
+  signaling (draft-riedl)".
 - The weekly upstream check (`.github/scripts/upstream-check.sh`) now also
   reports new `@moq/watch` and `@moq/publish` releases. Dependabot skips
   `@moq/*`, so before this nothing told you about them.

@@ -8,7 +8,13 @@
 //
 // Usage:
 //   node debug-subscriber.mjs --url "https://localhost:4443#token=XYZ789" \
-//     --events-broadcast bbb-events [--content-broadcast bbb.hang] [--ad-broadcast bbb-ad.hang]
+//     --events-broadcast bbb-events [--content-broadcast bbb.hang] [--ad-broadcast bbb-ad.hang] \
+//     [--fire-beacons true]
+//
+// It also reads the "creatives" track (draft-riedl-moq-ad-creative-signaling-00)
+// and logs each pod record. With --fire-beacons true it also requests the tracking
+// URLs at the times a player would (impression at the break start, then the
+// quartiles by the clock), so CI can check the dashboard's beacon sink headless.
 //
 // A URI fragment on --url (e.g. "#token=XYZ789") is parsed exactly like a real
 // player would parse its own connection URL's fragment, and resolved against
@@ -24,6 +30,7 @@ import { CATALOG_TRACK_NAME, connectRelay, Moq, waitForBroadcast } from "./trans
 import { SEGMENTATION_TYPE, SEGMENTATION_TYPE_NAMES } from "./event-timeline.mjs";
 import { parseFragmentVars, parseUri, substitute } from "../lib/msf-uri.mjs";
 import { parseArgs } from "../lib/cli.mjs";
+import { dueEvents, podSchedule, readCreativeRecord, scheduleKey, validateCreativeRecord, withClientId } from "../lib/ad-tracking.mjs";
 import { createLogger } from "../lib/log.mjs";
 
 const log = createLogger("sgai-subscriber");
@@ -34,6 +41,48 @@ const eventsBroadcast = args["events-broadcast"];
 const contentBroadcast = args["content-broadcast"] ?? "<content-broadcast>";
 const adBroadcast = args["ad-broadcast"] ?? "<ad-broadcast>";
 const templateVars = url ? parseFragmentVars(url) : {};
+const fireBeacons = args["fire-beacons"] === "true";
+// Pseudonymous, per-run client id (draft section 7.1). Never a device id.
+const clientId = `debug-${Math.random().toString(36).slice(2, 10)}`;
+
+// Creative records by their m, so the SCTE-35 record of the same break finds its
+// creative (draft section 5.2: both carry the same index).
+const creatives = new Map();
+let tracking = null;
+
+function fire(entry) {
+    tracking.fired.add(scheduleKey(entry));
+    for (const raw of entry.urls) {
+        const target = withClientId(raw, clientId);
+        fetch(target)
+            .then((res) => log(`  BEACON ${entry.event} creative=${entry.creative} -> ${res.status}`))
+            .catch((err) => log(`  BEACON ${entry.event} creative=${entry.creative} failed: ${err.message}`));
+    }
+}
+
+function startTracking(m) {
+    const creative = creatives.get(m);
+    if (!creative) {
+        log(`  no creative record for m=${m}, no tracking`);
+        return;
+    }
+    const schedule = creative.pods.flatMap(podSchedule);
+    tracking = { schedule, fired: new Set(), startedAt: Date.now(), startM: m };
+    tracking.timer = setInterval(() => {
+        for (const entry of dueEvents(schedule, Date.now() - tracking.startedAt, tracking.fired)) fire(entry);
+    }, 100);
+}
+
+// Nothing plays here, so the break's own length on the timeline (end m minus start m)
+// counts as played: a break that ran to its end fires "complete" and "podEnd", even
+// when its records arrived late or all at once.
+function stopTracking(m) {
+    if (!tracking) return;
+    clearInterval(tracking.timer);
+    const elapsed = Math.max(Date.now() - tracking.startedAt, m - tracking.startM);
+    for (const entry of dueEvents(tracking.schedule, elapsed, tracking.fired)) fire(entry);
+    tracking = null;
+}
 
 if (!url || !eventsBroadcast) {
     console.error(
@@ -86,6 +135,40 @@ while (!stopping) {
             }
         })().catch((err) => log(`mediatime track error: ${err.message ?? err}`));
 
+        // Ad creative signaling: one group per break, one pod record in it.
+        (async () => {
+            const creativesTrack = broadcast.track("creatives").subscribe({ priority: 0 });
+            for (;;) {
+                const group = await creativesTrack.recvGroup();
+                if (!group) break;
+                for (;;) {
+                    // The next break's group can arrive before this one is closed: @moq/net
+                    // then drops this group (TooFarBehind). Its record was already read.
+                    const record = await group.readJson().catch((err) => {
+                        if (err?.name !== "TooFarBehind") throw err;
+                        return undefined;
+                    });
+                    if (record === undefined) break;
+                    const invalid = validateCreativeRecord(record);
+                    if (invalid) {
+                        log(`INVALID creative record (${invalid})`);
+                        continue;
+                    }
+                    const creative = readCreativeRecord(record);
+                    for (const pod of creative.pods) {
+                        log(`RECV creative pod ${pod.id} (m=${record.m}ms)`);
+                        for (const slot of pod.slots) {
+                            const events = [...slot.tracking, ...pod.tracking].map((t) => t.event).join(",");
+                            log(`  creative ${slot.id} duration=${slot.durationMs / 1000}s tracking=${events}`);
+                        }
+                    }
+                    if (record.m !== undefined) creatives.set(record.m, creative);
+                    // Only the last few breaks matter.
+                    for (const key of [...creatives.keys()].slice(0, -4)) creatives.delete(key);
+                }
+            }
+        })().catch((err) => log(`creatives track error: ${err.message ?? err}`));
+
         // The publisher writes one group per ad-break cycle, one frame per event. Read each
         // group to its end, so no event of a cycle is skipped when the next cycle's group
         // arrives.
@@ -107,6 +190,7 @@ while (!stopping) {
             switch (data.segmentation_type_id) {
                 case SEGMENTATION_TYPE.PROVIDER_PLACEMENT_OPPORTUNITY_START:
                     log(`  [would] UNSUBSCRIBE content ('${contentBroadcast}')`);
+                    if (fireBeacons) startTracking(m);
                     break;
                 case SEGMENTATION_TYPE.PROVIDER_ADVERTISEMENT_START: {
                     const rawUpid = data.segmentation_upid_uri ?? adBroadcast;
@@ -122,6 +206,7 @@ while (!stopping) {
                 }
                 case SEGMENTATION_TYPE.PROVIDER_PLACEMENT_OPPORTUNITY_END:
                     log(`  [would] RESUBSCRIBE content ('${contentBroadcast}')`);
+                    if (fireBeacons) stopTracking(m);
                     break;
                 case SEGMENTATION_TYPE.PROGRAM_BLACKOUT_OVERRIDE:
                     if (data.no_regional_blackout_flag === false) {
