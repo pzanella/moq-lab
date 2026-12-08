@@ -16,6 +16,9 @@
 //   POST /api/relay/viewers  start or stop headless viewers until N run: {"count": N}
 //   POST /api/relay/edge     stream.sh --cluster: stop or start an edge relay: {"edge": 1, "running": false}
 //   GET /hls/...      the stream as HLS, forwarded to `moq export hls` (stream.sh --compare-hls)
+//   GET /beacon/<event>?pod=..&creative=..&cid=..
+//                     SGAI ad tracking sink: the tracking URLs in the creative records
+//                     point here. Logs each hit to the log stream, answers 204.
 //
 // Usage: node server.mjs --port 8080 --relay-port 4443 --broadcast bbb.hang --mode base
 //                        --abr-ladder false --log-file /tmp/moq-lab.log --ingest-file /tmp/moq-lab-ingest.json
@@ -172,6 +175,36 @@ const CONTENT_TYPES = {
     ".ico": "image/x-icon",
 };
 
+// Ad tracking beacons (SGAI, draft-riedl-moq-ad-creative-signaling-00). This stands
+// in for the distributor's "beacon proxy" of the draft's section 7: it would forward
+// each hit to the measurement vendors, here it only logs it. Like the draft's
+// section 7.1, it counts one hit per (event, pod, creative, client id), so a
+// repeated request is logged as a duplicate. The set is cleared when it gets big:
+// this is a sandbox, a rare double count after that is fine.
+const BEACON_EVENT = /^\/beacon\/([A-Za-z]{1,32})$/;
+const MAX_BEACON_KEYS = 10000;
+const beaconsSeen = new Set();
+
+function handleBeacon(req, res, url) {
+    const event = url.pathname.match(BEACON_EVENT)?.[1];
+    if (!event) {
+        res.writeHead(404).end();
+        return;
+    }
+    // Only short, plain values reach the log line.
+    const param = (name) => (url.searchParams.get(name) ?? "").replace(/[^\w.:-]/g, "").slice(0, 64) || "-";
+    const key = `${event}|${param("pod")}|${param("creative")}|${param("cid")}`;
+    const duplicate = beaconsSeen.has(key);
+    if (!duplicate) {
+        if (beaconsSeen.size >= MAX_BEACON_KEYS) beaconsSeen.clear();
+        beaconsSeen.add(key);
+    }
+    log(`beacon ${event} pod=${param("pod")} creative=${param("creative")} cid=${param("cid")}${duplicate ? " (duplicate)" : ""}`);
+    // A player on another origin (127.0.0.1 instead of localhost) can still send it.
+    res.writeHead(204, { "access-control-allow-origin": "*", "cache-control": "no-store" });
+    res.end();
+}
+
 function sendJson(res, body) {
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
     res.end(JSON.stringify(body));
@@ -307,7 +340,8 @@ function serveStatic(req, res, pathname) {
 }
 
 const server = createServer((req, res) => {
-    const { pathname } = new URL(req.url, "http://localhost");
+    const url = new URL(req.url, "http://localhost");
+    const { pathname } = url;
 
     if (pathname === "/api/netem") {
         handleNetem(req, res).catch((err) => {
@@ -338,6 +372,7 @@ const server = createServer((req, res) => {
         return;
     }
 
+    if (pathname.startsWith("/beacon/")) return handleBeacon(req, res, url);
     if (pathname === "/api/config") return sendJson(res, CONFIG);
     if (pathname === "/api/time") return sendJson(res, { now: Date.now() });
     if (pathname === "/api/relay" && relay) return sendJson(res, relay.snapshot());

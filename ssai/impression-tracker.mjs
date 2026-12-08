@@ -7,6 +7,7 @@
 import { createLogger } from "../lib/log.mjs";
 import { FMP4Inspector } from "../lib/fmp4.mjs";
 import { createIngestClock } from "../lib/ingest-clock.mjs";
+import { QUARTILES as AD_QUARTILES } from "../lib/ad-tracking.mjs";
 
 const log = createLogger("SSAI");
 
@@ -22,12 +23,11 @@ if (isNaN(AD_BREAK_LENGTH) || AD_BREAK_LENGTH <= 0) {
 }
 const CYCLE_SECS = AD_BREAK_EVERY + AD_BREAK_LENGTH;
 
-const QUARTILES = [
-    { event: "start", pct: 0 },
-    { event: "first_quartile", pct: 0.25 },
-    { event: "midpoint", pct: 0.5 },
-    { event: "third_quartile", pct: 0.75 },
-];
+// Same quartile points as the SGAI player (lib/ad-tracking.mjs). The log keeps its
+// own snake_case names, which impression-tracker.ci-check.mjs reads. 'complete' is
+// handled apart, below.
+const LOG_NAMES = { start: "start", firstQuartile: "first_quartile", midpoint: "midpoint", thirdQuartile: "third_quartile" };
+const QUARTILES = AD_QUARTILES.filter((q) => LOG_NAMES[q.event]).map((q) => ({ event: LOG_NAMES[q.event], pct: q.fraction }));
 
 // Impression tracking — driven entirely by stream PTS, no timers.
 const fired = new Set();

@@ -855,9 +855,10 @@ Everything runs in the same container as always, started by `run-stream.sh`:
   ad file) — the ad-break schedule itself does not parse media timestamps
   (the Media Timeline below is a separate concern that does). The
   broadcast's `catalog` track is a real `@moq/msf` (draft-ietf-moq-msf-01)
-  catalog with two tracks: `events` (`packaging: "eventtimeline"`) and
-  `mediatime` (`packaging: "mediatimeline"`, see below) — not hand-rolled
-  JSON. `events` declares `depends: ["mediatime"]`, a real co-published track.
+  catalog with three tracks: `events` (`packaging: "eventtimeline"`),
+  `mediatime` (`packaging: "mediatimeline"`, see below) and `creatives`
+  (`packaging: "eventtimeline"`, see "Ad creative signaling" below) — not
+  hand-rolled JSON. `events` declares `depends: ["mediatime"]`, a real co-published track.
   At the start of every ad break, this same script also starts a fresh,
   single-shot `ffmpeg | moq import fmp4` of the normalized ad (two local
   processes, see `sgai/ad-publish.mjs`), from the ad's own frame 0 — there is no
@@ -960,6 +961,79 @@ is parsed the same way and resolved against any record it receives
 naming above, which solves a different problem (safe reuse across
 kill+restart, not personalization) — the two combine freely.
 
+### Ad creative signaling (draft-riedl)
+
+The SCTE-35 records say *when* an ad break starts and ends. They don't say
+*which* ad plays, how long it is, or which tracking URLs to call while it
+plays. [draft-riedl-moq-ad-creative-signaling-00](https://datatracker.ietf.org/doc/draft-riedl-moq-ad-creative-signaling/)
+adds that part. It carries SVTA 2053-1 ad creative signaling on its own MSF
+Event Timeline track, next to the SCTE-35 track (never mixed into it).
+
+What this sandbox implements:
+
+- **A `creatives` track** on `<name>-events`, with the catalog fields the draft
+  asks for (section 3): `packaging: "eventtimeline"`,
+  `eventType: "urn:svta:advertising-wg:ad-creative-signaling"`,
+  `depends: ["mediatime"]`.
+- **One record per ad break**, in the draft's record format (section 4): one
+  index field `m` and a `data` field with a Version 2 envelope
+  (`"version": 2, "type": "pod"`). The pod has one `linear` slot with the
+  creative id (`identifiers`), its `duration` in seconds, and `tracking`
+  entries (`type` + `urls`) for `impression`, `firstQuartile`, `midpoint`,
+  `thirdQuartile` and `complete`. The pod itself has `podStart` and `podEnd`.
+  This is the shape of the draft's worked example (section 6).
+- **Timing** (section 5): the record has the same `m` as the break's SCTE-35
+  `Ad Start`, so a player can match the two. It goes out at the start of the
+  cycle, `--ad-break-every` seconds before the break: more than the "one full
+  Group" of lead the draft asks for.
+- **A beacon sink**: the tracking URLs point at the dashboard server,
+  `GET /beacon/<event>?pod=..&creative=..&cid=..`. It logs each hit to the log
+  stream (`[dashboard] beacon midpoint pod=po-1001 creative=ad-2001 cid=...`)
+  and answers `204`. It stands in for the draft's "beacon proxy" (section 7):
+  it counts one hit per event, pod, creative and client id, and logs repeats
+  as `(duplicate)`. The base URL is `http://localhost:<dashboard port>/beacon`,
+  or `--beacon-base` on the publisher.
+- **The dashboard player** fires the URLs while the ad plays: `impression` and
+  `podStart` on the first ad frame drawn, the quartiles by the time played
+  since then, `complete` and `podEnd` at the end of the break. Each request
+  gets a random per-page client id (`cid`, section 7.1). The **Ad tracking**
+  list under the event list shows every request with its time.
+- **The debug subscriber** logs each creative record, and with
+  `--fire-beacons true` it calls the tracking URLs at the same times, so CI can
+  check the beacon sink without a browser.
+
+The pure helpers (record check, reading both tracking shapes, the quartile
+schedule) are in `lib/ad-tracking.mjs`, with unit tests in
+`test/ad-tracking.test.mjs`. The SSAI tracker uses the same quartile table.
+
+Gaps, and what doesn't map to this sandbox:
+
+- **Two tracking shapes.** The worked example (section 6) uses
+  `tracking: [{ type, urls }]` with times in seconds. The appendix uses
+  `trackingEvents: [{ event, startTime, urls }]` with times in milliseconds.
+  The draft doesn't say which one wins. The publisher writes the worked-example
+  shape; the reader accepts both.
+- **No `$remote` resolution.** `$remote` fields are read but not fetched.
+  There is no load shaping (random delay before requests, section 7.2), and
+  no `verifications` (OMSDK) scripts are loaded.
+- **http, not https.** The draft accepts only `https` tracking URLs
+  (section 11). The beacon sink is plain http on localhost, so http is
+  allowed too. Other schemes are dropped.
+- **Media time.** `m` is the publisher's ad-break schedule in milliseconds,
+  the same clock as the SCTE-35 records. It is not read from the media, like
+  the rest of SGAI here.
+- **Where the ad is.** SVTA 2053-1 has no field for a MoQ broadcast, so the
+  ad's location stays in the SCTE-35 `Ad Start`'s `segmentation_upid_uri`.
+  The creative id is `ad-<event id>` with the scheme `urn:moq-lab:creative-id`.
+- **Only `pod` envelopes** are read (the draft recommends one pod per
+  placement opportunity). `slot` and `trackingEvent` envelopes pass the check
+  but are not played. Live updates of a pod (open issue 2 in the draft) are
+  not handled.
+- **`complete` at the end of a break.** The break ends on the publisher's
+  clock, a little before the player has drawn the last ad frame. So at the end
+  of a break the player also fires what is due in the next 1.5 seconds. If
+  the ad never drew a frame, nothing fires.
+
 ### Inspect it in isolation
 
 No browser or player needed — three terminals. The debug subscriber in step
@@ -972,8 +1046,9 @@ repo first (it is a debug tool; the stream itself doesn't need it):
 #    see "What runs where" above)
 curl http://localhost:4443/announced
 
-# 2. Sanity-check the events catalog (a real @moq/msf catalog; two tracks,
-#    "events" and "mediatime" -- see "Media Timeline" above)
+# 2. Sanity-check the events catalog (a real @moq/msf catalog; three tracks,
+#    "events", "mediatime" and "creatives" -- see "Media Timeline" and
+#    "Ad creative signaling" above)
 curl -s http://localhost:4443/fetch/bbb-events/catalog | jq
 
 # 3. Watch the Event Timeline and Media Timeline live, with simulated subscriber

@@ -18,13 +18,19 @@
 // (Program Blackout Override) and %token%-templated ad upids (see
 // lib/msf-uri.mjs).
 //
+// Next to the SCTE-35 track it publishes a sibling "creatives" track with ad
+// creative signaling per draft-riedl-moq-ad-creative-signaling-00: one SVTA
+// 2053-1 pod record per ad break (creative id, duration, tracking URLs), at the
+// same media time as the break's Ad Start. The tracking URLs point at the
+// dashboard's beacon sink (GET /beacon/<event>, dashboard/server/server.mjs).
+//
 // Usage:
 //   node ad-decisioning-publisher.mjs --url http://127.0.0.1:4443/ \
 //     --content-broadcast bbb.hang --ad-broadcast bbb-ad.hang \
 //     --events-broadcast bbb-events --ad-break-every 30 --ad-break-length 15 \
 //     --ad-file /tmp/ad_normalized.mp4 \
 //     [--blackout-at 45] [--blackout-length 10] [--blackout-alt-upid moqt://localhost/alt.hang] \
-//     [--upid-token-template true]
+//     [--upid-token-template true] [--beacon-base http://localhost:8080/beacon]
 //
 // On a relay started with stream.sh --auth/--auth-key, add a publish token to --url:
 // --url "http://127.0.0.1:4443/?jwt=<token>". The ad publishes use the same URL.
@@ -42,6 +48,7 @@ import {
 } from "./event-timeline.mjs";
 import { resolveVideoTiming, mediaTimelineEntry } from "./media-timeline.mjs";
 import { buildUri } from "../lib/msf-uri.mjs";
+import { AD_CREATIVE_EVENT_TYPE, adCreativePodRecord } from "../lib/ad-tracking.mjs";
 import { parseArgs } from "../lib/cli.mjs";
 import { createLogger } from "../lib/log.mjs";
 
@@ -69,6 +76,10 @@ const blackoutAltUpid = args["blackout-alt-upid"] ?? buildUri({ endpoint: "moqt:
 // appends a %token%-templated query param to the ad upid_uri, for a subscriber
 // (see debug-subscriber.mjs's --token) to resolve client-side.
 const upidTokenTemplate = args["upid-token-template"] === "true";
+// Base of the tracking URLs in the creative records. The browser requests them, so
+// they must be reachable from the host: stream.sh publishes the dashboard on the
+// same port inside and outside the container, and passes it in this variable.
+const beaconBase = args["beacon-base"] ?? `http://localhost:${process.env.MOQ_LAB_DASHBOARD_PORT || 8080}/beacon`;
 
 for (const [flag, value] of [
     ["--url", url],
@@ -152,6 +163,18 @@ const catalogBytes = Msf.encode({
             mimetype: "application/json",
             isLive: true,
         },
+        // Ad creative signaling (draft-riedl-moq-ad-creative-signaling-00 section 3):
+        // a sibling Event Timeline track, never mixed into the SCTE-35 one, that
+        // indexes the same media track.
+        {
+            name: "creatives",
+            namespace: eventsBroadcast,
+            packaging: "eventtimeline",
+            mimetype: "application/json",
+            depends: ["mediatime"],
+            eventType: AD_CREATIVE_EVENT_TYPE,
+            isLive: true,
+        },
     ],
 });
 
@@ -164,6 +187,7 @@ catalogGroup.writeFrame({ payload: catalogBytes, timestamp: Moq.Time.Timestamp.n
 
 const eventsTrack = broadcast.createTrack("events");
 const mediaTimeTrack = broadcast.createTrack("mediatime");
+const creativesTrack = broadcast.createTrack("creatives");
 
 // One group per ad-break cycle, and each event is one frame in it. A group is one QUIC
 // stream, so its frames arrive complete and in order. With one group per event, two events
@@ -193,6 +217,26 @@ function emit(record) {
     eventsGroup.writeJson(record);
     const name = SEGMENTATION_TYPE_NAMES[record.data.segmentation_type_id] ?? record.data.segmentation_type_id;
     log(`emit ${name} (event_id=${record.data.segmentation_event_id}, m=${record.m})`);
+}
+
+// One group per ad break on the creatives track too, holding that break's single pod
+// record. The group stays open until the next break's record, so a subscriber that
+// joins late still gets the creative of the current break.
+let creativesGroup = null;
+
+function emitCreative(record) {
+    creativesGroup?.close();
+    creativesGroup = creativesTrack.appendGroup();
+    creativesGroup.writeJson(record);
+    const [pod] = record.data.payload;
+    const [slot] = pod.slots;
+    // event-delivery.ci-check.mjs matches this line with debug-subscriber.mjs's
+    // "RECV creative pod <id> (m=Mms)", so every creative record is checked too.
+    log(`emit creative pod ${pod.id} (m=${record.m})`);
+    log(
+        `  creative ${slot.identifiers[0].value} duration=${slot.duration}s ` +
+            `tracking=${[...slot.tracking, ...pod.tracking].map((t) => t.type).join(",")} beacon=${beaconBase}`,
+    );
 }
 
 function emitMediaTimelineEntry(entry) {
@@ -309,6 +353,21 @@ while (running) {
 
     const cycleAdBroadcastName = cycleAdBroadcast(adBroadcast, cycle);
     startEventsCycle(cycle);
+
+    // The creative record goes out at the start of the cycle, adBreakEvery seconds
+    // before the splice: the draft (section 5.3) asks for at least one full Group of
+    // lead, so the tracking table is on the device before the first ad frame. Its m
+    // is the break's own m, the same as the Ad Start below (section 5.2). The media
+    // location of the ad stays in that Ad Start's upid; SVTA 2053-1 has no field for
+    // a MoQ broadcast.
+    emitCreative(
+        adCreativePodRecord(breakStartMs, {
+            podId: `po-${poEventId}`,
+            creativeId: `ad-${adEventId}`,
+            durationSec: adBreakLength,
+            beaconBase,
+        }),
+    );
 
     await sleepUntil(breakStartMs);
     if (!running) break;
