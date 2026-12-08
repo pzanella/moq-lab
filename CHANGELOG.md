@@ -21,7 +21,7 @@ any breaking changes worth flagging for the next person to bump.
   and a video frame; CI runs it, and moq-cli with `--connect-version` (QUIC,
   including draft-14), in the base smoke test. All versions work against
   moq-relay 0.17.19. `@moq/net` 0.4.8 can't reach draft-14 (it is chosen in
-  SETUP, where `@moq/net` offers moq-lite-02 first). README, "Wire protocols".
+  SETUP, where `@moq/net` offers moq-lite-02 first). See docs/wire-protocols.md.
 - SGAI ad creative signaling, per draft-riedl-moq-ad-creative-signaling-00
   (SVTA 2053-1 on an MSF Event Timeline). The Ad Decisioning Publisher now
   also publishes a `creatives` track on `<name>-events`: one pod record per ad
@@ -34,7 +34,7 @@ any breaking changes worth flagging for the next person to bump.
   creative record arrives and that the beacon sink gets all seven events.
   Helpers and tests: `lib/ad-tracking.mjs`, `test/ad-tracking.test.mjs`. The
   gaps (no `$remote` fetch, http beacons, no verification scripts, two
-  tracking shapes in the draft) are listed in README.md "Ad creative
+  tracking shapes in the draft) are listed in docs/modes/sgai.md, "Ad creative
   signaling (draft-riedl)".
 - Rewind (DVR): `stream.sh --dvr [SECONDS]` keeps SECONDS (default 60) of
   past groups in the relay. It sets `moq import --max-age` and the relay's
@@ -43,8 +43,8 @@ any breaking changes worth flagging for the next person to bump.
   **◀ 10 s** / **Live** buttons and a **Behind live** readout (a new
   `<moq-watch>` subscription with a longer `delay`, which starts from a past
   group), and a **Fetch a past group** button that gets an old group with a
-  FETCH over the relay's HTTP `/fetch`. Base stream only. README "Rewind
-  (DVR)". CI: new job `smoke-test-podman-dvr`.
+  FETCH over the relay's HTTP `/fetch`. Base stream only. See
+  docs/dvr.md. CI: new job `smoke-test-podman-dvr`.
 - The weekly upstream check (`.github/scripts/upstream-check.sh`) now also
   reports new `@moq/watch` and `@moq/publish` releases. Dependabot skips
   `@moq/*`, so before this nothing told you about them.
@@ -55,8 +55,8 @@ any breaking changes worth flagging for the next person to bump.
   `moq import rtmp --listen` and `moq import srt --listen`, so no ffmpeg runs
   in the container. `--rtmp-port N` and `--srt-port N` change the host ports.
   Refused with `--source`, `--abr-ladder`, and the ad modes. With
-  `--dashboard`, a **Live ingest** card shows the URLs to push to. README
-  "Live ingest" lists the OBS settings (H.264/AAC, keyframe every 1-2 s).
+  `--dashboard`, a **Live ingest** card shows the URLs to push to.
+  docs/live-ingest.md lists the OBS settings (H.264/AAC, keyframe every 1-2 s).
 - Dashboard: a **Go live from webcam** card publishes the browser's camera
   with `@moq/publish` 0.5.3 as `<name>-webcam.hang`, plays it back through the
   relay with `@moq/watch`, and shows the capture-to-screen latency. The card
@@ -77,7 +77,7 @@ any breaking changes worth flagging for the next person to bump.
   tap reads MPEG-TS, so the end-to-end latency still works. The TS helpers
   of `csai/ts-injector.mjs` moved to `lib/mpegts.mjs`. New CI job
   `smoke-test-podman-formats` and unit tests in `test/media-format.test.mjs`
-  and `test/mpegts.test.mjs`. See README, "Media formats".
+  and `test/mpegts.test.mjs`. See docs/media-formats.md.
 - Relay cluster: `stream.sh --cluster` runs MoQ like a CDN. The container
   starts an origin relay on `--port` (the publisher connects here) and two
   edge relays on `--port`+1 and `--port`+2, linked with moq-relay 0.17.8's
@@ -92,7 +92,7 @@ any breaking changes worth flagging for the next person to bump.
   move to the other edge (failover). New endpoint `POST /api/relay/edge`,
   and `/api/relay` gets a `nodes` list. New CI job
   `smoke-test-podman-cluster` and unit tests in `test/cluster.test.mjs`. See
-  README, "Relay cluster".
+  docs/cluster.md.
 - WebSocket fallback: the dashboard header has a **Transport** badge
   (WebTransport (QUIC) or WebSocket (TCP)), and the Player card shows the
   player's own transport. **Force WebSocket** reloads the page with
@@ -127,7 +127,7 @@ any breaking changes worth flagging for the next person to bump.
   of the frame on screen, with the same clock corrections as the MoQ number.
   Base stream only: refused with the ad modes. New CI job
   `smoke-test-podman-compare-hls` and unit tests in
-  `test/compare-hls.test.mjs`. See README, "MoQ vs HLS".
+  `test/compare-hls.test.mjs`. See docs/compare-hls.md.
 - Unit tests in `test/`, run with `node --test` (or `pnpm test`). They check
   the pure modules: the SCTE-35 encoder, fMP4 parsing, MOQ URLs, Event
   Timeline records, the ingest clock, the netem filters, and the dashboard's
@@ -143,8 +143,8 @@ any breaking changes worth flagging for the next person to bump.
   filter on the relay port do this on both `eth0` and `lo`, because with
   rootless Podman the viewer traffic reaches the relay over `lo`. The
   container gets `NET_ADMIN` only with `--netem`. The image now includes
-  `iproute2`. New CI job `smoke-test-podman-netem`. See README, "Network
-  lab".
+  `iproute2`. New CI job `smoke-test-podman-netem`. See
+  docs/network-lab.md.
 - Dashboard **Player** card: plays the stream with `@moq/watch` 0.6.6 in
   every mode. With `--sgai-mode` it is the SGAI player that was missing: it
   reads the Event Timeline (`dashboard/src/lib/sgai.js`) and switches from
@@ -176,7 +176,7 @@ any breaking changes worth flagging for the next person to bump.
   remote source plays once (no loop). Works with `--abr-ladder`,
   `--csai-mode`, `--sgai-mode`, `--auth`, and `--dashboard`; not with
   `--ssai-mode`. Without the flag, the pipeline is unchanged. New CI job
-  `smoke-test-podman-source`. See README, "Stream from a URL".
+  `smoke-test-podman-source`. See docs/stream-from-url.md.
 - Optional real-time monitoring dashboard: `stream.sh --dashboard` (or
   `--dashboard-port N`, default `8080`) serves a web UI from the container.
   It shows connection state, RTT, packet loss, jitter, bitrate, resolution,
@@ -188,7 +188,7 @@ any breaking changes worth flagging for the next person to bump.
   New `dashboard/` folder (React, Vite, Tailwind CSS, Chart.js; pinned
   `@moq/net` 0.3.5, same as the root), built in its own `Containerfile`
   stage. Without the flag, the pipeline is unchanged. New CI job
-  `smoke-test-podman-dashboard`. See README, section 9.
+  `smoke-test-podman-dashboard`. See docs/dashboard.md.
 - Optional JWT access control: `stream.sh --auth` (a new signing key for
   each run) or `--auth-key FILE` (your own key, so tokens stay valid across
   runs). The relay then refuses every connection and HTTP API call without a
@@ -196,13 +196,22 @@ any breaking changes worth flagging for the next person to bump.
   token (valid for 24 hours) and signs a publish token for its own
   publishers. Keys and tokens are made with `moq token` inside the image.
   Without these flags the stream stays public, as before. New CI job
-  `smoke-test-podman-auth`. See README, "Access control (JWT)".
+  `smoke-test-podman-auth`. See docs/access-control.md.
 - README: "A note on SCTE 35-2" under section 6, documenting that this repo
   implements SCTE 35-1 only — SCTE 35-2 ("Event-Based Signaling") is its
   declared replacement, not implemented here because the spec is behind
   SCTE's member paywall. Tracked as a known gap (see GitHub issue).
 
 ### Changed
+- Docs: the long README is split into short pages in `docs/`, one per topic
+  (`docs/modes/ssai.md`, `csai.md`, `sgai.md`, `docs/dashboard.md`,
+  `docs/network-lab.md`, `docs/cluster.md`, `docs/flags.md`, and more). The
+  README now has only a quick start, a list of demos (one command each), a
+  feature table, and links. The text moved as it was. Comments in `stream.sh`,
+  `ci.yml` and the code that pointed to a README section now point to the
+  docs page. CONTRIBUTING: update the docs page in the same PR. New
+  `test/docs-links.test.mjs` checks that relative links and `#anchors` in
+  every Markdown file still work.
 - Updated `moq-relay` 0.17.8 → 0.17.19 and `moq-cli` 0.14.8 → 0.14.20
   (`Containerfile`, and `MOQ_RELAY_VERSION` in `ci.yml`), `@moq/net`
   0.4.6 → 0.4.8 (root and `dashboard/`), and `@moq/publish` 0.5.3 → 0.5.6.
@@ -281,7 +290,7 @@ any breaking changes worth flagging for the next person to bump.
     video it repeats a fragment's `tfdt`). All fMP4 pipelines now use
     `-frag_duration 1000`, which also gives one fragment per sample.
   - A public relay refuses a request that carries a token with
-    `the auth server refused the session` (README, Troubleshooting).
+    `the auth server refused the session` (docs/troubleshooting.md).
   - Dashboard end-to-end latency: `moq import` no longer keeps the source's
     timestamps. It gives the first frame the time it arrived, and the
     catalog's new `clock` field maps every timestamp to a wall-clock time.
@@ -388,7 +397,7 @@ any breaking changes worth flagging for the next person to bump.
   the events of that cycle that were already sent (before, it missed them).
   New CI check `sgai/event-delivery.ci-check.mjs`, used by `smoke-test-sgai`
   and `smoke-test-podman-sgai`: it compares the publisher's log with the
-  subscriber's log and fails if any event is lost. See README, section 7.
+  subscriber's log and fails if any event is lost. See docs/modes/sgai.md.
 - SGAI: an event could be lost on the way to the subscriber when it was
   sent at the same time as another one. Each event is its own MoQ group,
   and the older of two groups written in the same tick can be skipped. The

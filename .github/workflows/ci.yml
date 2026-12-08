@@ -217,8 +217,8 @@ jobs:
 
   # These jobs build the real sandbox image and drive the base, SSAI, CSAI,
   # and SGAI pipelines end to end against a synthetic clip, checking the
-  # relay's HTTP API the same way a human would with curl (see README.md
-  # section 8). SGAI here also covers the Media Timeline, which needs a
+  # relay's HTTP API the same way a human would with curl (see
+  # docs/relay-http-api.md). SGAI here also covers the Media Timeline, which needs a
   # real content broadcast to observe.
   #
   # Split into one job per pipeline mode (instead of one "smoke-test-podman"
@@ -323,7 +323,7 @@ jobs:
       # Each MoQ wire protocol version against the same relay: moq-lite and the IETF
       # moq-transport drafts. lib/protocol-check.mjs uses @moq/net over WebSocket
       # (Node has no WebTransport); moq-cli's --connect-version uses QUIC, and is the
-      # only client here that can force draft-14. See README, "Wire protocols".
+      # only client here that can force draft-14. See docs/wire-protocols.md.
       - name: Smoke test -- wire protocols
         run: |
           podman run -d --name ci-protocols --init \
@@ -1221,7 +1221,7 @@ jobs:
           # ladder anywhere in this CI, even though it's a fully separate
           # filter_complex code path in run-stream.sh (split into 5 renditions
           # before the per-rendition scale/encode). This is the cheapest of the
-          # 2x4 combinations documented in README.md to add coverage for.
+          # 2x4 combinations documented in docs/architecture.md to add coverage for.
           podman run -d --name ci-ssai-abr --init \
             -v "$PWD/assets/ci-test.mp4:/media/input.mp4:ro" \
             -v "$PWD/assets/ad.mp4:/media/ad.mp4:ro" \
@@ -1312,7 +1312,7 @@ jobs:
         run: |
           # Positions 9/10 (SGAI, ad-broadcast) are unused here; 11/12 fire a
           # one-shot in-band blackout partway through the loop, same shape as
-          # --blackout-at/--blackout-length for SGAI (README.md section 7),
+          # --blackout-at/--blackout-length for SGAI (docs/modes/sgai.md),
           # carried as a real Program Blackout Override (0x18) SCTE-35 cue
           # instead of an Event Timeline JSON record.
           podman run -d --name ci-csai --init \

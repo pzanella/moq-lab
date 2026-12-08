@@ -1,6 +1,6 @@
 // Builds real MSF Media Timeline entries -- [mediaTimeMs, [groupId, objectId],
 // wallClockMs] -- for the content video track, per draft-ietf-moq-msf's
-// explicit-entry Media Timeline format (see README section 7). groupId/
+// explicit-entry Media Timeline format (see docs/modes/sgai.md). groupId/
 // objectId come straight off the wire (Group/frame sequence numbers); nothing
 // here is guessed or derived from encode settings.
 import { boxHeader, scanBoxes, parseMoov, parseMoofDecodeTime } from "../lib/fmp4.mjs";
