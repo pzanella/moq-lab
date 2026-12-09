@@ -397,6 +397,10 @@ any breaking changes worth flagging for the next person to bump.
   against real binaries after the bump.
 
 ### Fixed
+- CI's network lab check no longer assumes the container's interface is
+  called `eth0`. Newer Podman (pasta) can copy the host's name, for example
+  `enp39s0`. The check now reads the default-route interface, like
+  `lib/netem.mjs` already does.
 - `SIGINT`/`SIGTERM` without a terminal (`kill -INT`, `podman stop`) did not
   stop the base, SSAI, CSAI, or SGAI pipeline. podman-init passes the signal
   only to run-stream.sh, and bash runs its trap only after the foreground

@@ -712,7 +712,10 @@ jobs:
           # the WebSocket fallback on the same TCP port still work. u32 shows the
           # protocol match as byte 9 of the IPv4 header = 17 (UDP).
           [ "$(post udp-blocked)" = 200 ] || { echo "switching to udp-blocked failed"; fail=1; }
-          podman exec ci-netem tc filter show dev eth0 | grep -q "00110000/00ff0000 at 8" \
+          # The default-route interface, like lib/netem.mjs: not always eth0 (pasta
+          # can copy the host's name, e.g. enp39s0).
+          dev=$(podman exec ci-netem sh -c "ip route show default | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p'")
+          podman exec ci-netem tc filter show dev "${dev:-eth0}" | grep -q "00110000/00ff0000 at 8" \
             || { echo "udp-blocked has no UDP-only filter"; fail=1; }
           curl -sf --max-time 5 -o /dev/null http://localhost:15449/announced \
             || { echo "relay HTTP (TCP) is blocked by udp-blocked"; fail=1; }
@@ -722,7 +725,7 @@ jobs:
           if [ "$fail" -ne 0 ]; then
             podman logs ci-netem
             # Which addresses and filters the shaping uses, and how viewers connect.
-            podman exec ci-netem sh -c 'ip addr; tc filter show dev lo; tc filter show dev eth0; ss -tn' || true
+            podman exec ci-netem sh -c "ip addr; tc filter show dev lo; tc filter show dev ${dev:-eth0}; ss -tn" || true
           fi
           podman rm -f ci-netem
           exit "$fail"
