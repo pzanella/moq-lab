@@ -1,0 +1,152 @@
+name: Release
+
+# Publishes a release when a vX.Y.Z tag is pushed: the multi-arch image on
+# ghcr.io and a GitHub release with the notes from CHANGELOG.md.
+# See CONTRIBUTING.md, "Releasing".
+#
+# Any other run is a dry run: it checks and builds, but pushes nothing.
+# - workflow_dispatch with dry_run (the default). GitHub only lists a
+#   dispatch workflow once the file is on main.
+# - A PR that changes this file, so a broken release workflow shows up in
+#   review and not on release day.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build only: push no image, create no release"
+        type: boolean
+        default: true
+  pull_request:
+    paths: [".github/workflows/release.yml"]
+
+env:
+  IMAGE: ghcr.io/pzanella/moq-lab
+
+# Read-only by default. Only the jobs that publish get write access.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Publish only from a tag. A dispatch on a branch can never publish,
+      # even with dry_run off, because there is no tag to name the release.
+      - name: Read the version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          publish=false
+          if [ "$REF_TYPE" = tag ] && { [ "$EVENT" = push ] || { [ "$EVENT" = workflow_dispatch ] && [ "$DRY_RUN" = false ]; }; }; then
+            publish=true
+          fi
+          if [ "$REF_TYPE" = tag ] && [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match package.json version $version (expected v$version)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Version $version, publish: $publish"
+
+      # The notes are the "## X.Y.Z - YYYY-MM-DD" section, up to the next "## ".
+      # A dry run only warns if it is missing: on a branch, the section is
+      # usually still called "Unreleased".
+      - name: Extract the release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PUBLISH: ${{ steps.version.outputs.publish }}
+        run: |
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; if ($2 == v) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            msg="CHANGELOG.md has no \"## $VERSION - YYYY-MM-DD\" section"
+            if [ "$PUBLISH" = true ]; then
+              echo "::error::$msg"
+              exit 1
+            fi
+            echo "::warning::$msg (fine for a dry run)"
+            echo "No CHANGELOG section for $VERSION yet." > release-notes.md
+          fi
+          cat release-notes.md
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 7
+
+  image:
+    needs: check
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # QEMU runs the arm64 build steps (apt-get, pnpm install) on the amd64
+      # runner. Slower than a native build, but one job makes one manifest.
+      - uses: docker/setup-qemu-action@v4
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to ghcr.io
+        if: needs.check.outputs.publish == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The source label links the package on ghcr.io to this repo, so it
+      # shows on the repo page and gets the repo's visibility.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Containerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ needs.check.outputs.publish == 'true' }}
+          tags: |
+            ${{ env.IMAGE }}:${{ needs.check.outputs.version }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.check.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    needs: [check, image]
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --title "$VERSION" --notes-file release-notes.md --verify-tag
