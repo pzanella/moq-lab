@@ -173,6 +173,46 @@ CI-only verification scripts.
 The smoke-test jobs can also be run locally — see their steps in
    `.github/workflows/ci.yml` for the exact commands.
 
+## Releasing
+
+Releases use [semver](https://semver.org/) tags: `vX.Y.Z`. Only the
+maintainer cuts a release. Until then, every change goes under
+`## Unreleased` in CHANGELOG.md, as usual.
+
+1. In a normal PR to `main`:
+   - rename `## Unreleased` in CHANGELOG.md to `## X.Y.Z - YYYY-MM-DD`
+     (today's date), and add a new empty `## Unreleased` above it;
+   - set `"version": "X.Y.Z"` in `package.json`.
+2. After the PR is merged, tag the merge commit and push only the tag:
+
+   ```bash
+   git checkout main && git pull
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+The tag starts `.github/workflows/release.yml`. It:
+
+- fails if the tag is not `v` + the `package.json` version, or if
+  CHANGELOG.md has no `## X.Y.Z` section;
+- builds the image for linux/amd64 and linux/arm64 and pushes it to
+  `ghcr.io/pzanella/moq-lab:X.Y.Z` and `ghcr.io/pzanella/moq-lab:latest`;
+- creates the GitHub release `vX.Y.Z`, with that CHANGELOG section as notes.
+
+It needs no secrets: `GITHUB_TOKEN` can push to this repo's packages. After
+the first release, check that the package on ghcr.io is public (package
+settings), so `podman pull` works without a login.
+
+To test the workflow without publishing, run it by hand from the Actions tab
+(or `gh workflow run release.yml --ref <branch>`). `dry_run` is on by
+default: it runs the checks and the multi-arch build, and pushes nothing. A
+run on a branch never publishes, even with `dry_run` off. A PR that changes
+`release.yml` also runs it as a dry run.
+
+If a release run fails after the tag is pushed, fix the problem in a new PR,
+then delete the tag (`git push origin :vX.Y.Z`, `git tag -d vX.Y.Z`) and tag
+again.
+
 ## Submitting a PR
 
 - One logical change per PR; keep unrelated cleanup out of it.

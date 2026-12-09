@@ -1,8 +1,10 @@
 # Changelog
 
-All notable changes to this repo are documented here. This is a sandbox, not
-a versioned library — entries are grouped by date, not by release number, and
-the format loosely follows [Keep a Changelog](https://keepachangelog.com/).
+All notable changes to this repo are documented here. The format loosely
+follows [Keep a Changelog](https://keepachangelog.com/). Older entries are
+grouped by date. From the first release on, each release gets a
+`## X.Y.Z - YYYY-MM-DD` section, and the release workflow uses that section
+as the GitHub release notes (CONTRIBUTING.md, "Releasing").
 
 When you bump a pinned dependency (`@moq/net`/`@moq/msf` in `package.json`,
 `moq-cli`/`moq-relay` in the `Containerfile` — see CONTRIBUTING.md), add an entry
@@ -12,6 +14,15 @@ any breaking changes worth flagging for the next person to bump.
 ## Unreleased
 
 ### Added
+- Release process. Pushing a `vX.Y.Z` tag runs the new
+  `.github/workflows/release.yml`. It checks that the tag matches the
+  `package.json` version and that CHANGELOG.md has a `## X.Y.Z` section. Then
+  it builds the image for linux/amd64 and linux/arm64, pushes it to
+  `ghcr.io/pzanella/moq-lab:X.Y.Z` and `:latest`, and creates the GitHub
+  release with that CHANGELOG section as notes. A manual run (dry run by
+  default) and PRs that change the workflow only build, and push nothing. No
+  release is cut yet. See CONTRIBUTING.md, "Releasing", and
+  docs/getting-started.md for how to pull the image.
 - `pnpm lint`: Biome in lint mode only (no formatting) on all JS and JSX,
   and `tsc --checkJs` (no TypeScript files, no build step) on `lib/`,
   `dashboard/server/`, `sgai/`, `ssai/` and `csai/`. CI's `lint` job runs it.

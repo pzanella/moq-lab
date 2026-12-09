@@ -20,6 +20,22 @@ That's all, for every mode. Node.js, ffmpeg, and the npm packages that
 to run the optional `sgai/debug-subscriber.mjs` ([SGAI](modes/sgai.md)) or to work on the
 code.
 
+## Prebuilt image (optional)
+
+`stream.sh` builds the image on your machine, which only takes a few
+seconds after the first base image pull. Each release also publishes a
+multi-arch image (linux/amd64 and linux/arm64) on GitHub's registry:
+
+```bash
+podman pull ghcr.io/pzanella/moq-lab:latest   # or a version: ghcr.io/pzanella/moq-lab:1.0.0
+```
+
+`stream.sh` doesn't use it yet: it still builds its own `moq-lab` image. The
+prebuilt one is handy to run the tools in it without cloning the repo, for
+example `podman run --rm --entrypoint moq ghcr.io/pzanella/moq-lab:latest --help`.
+There is no image before the first release (see
+[CONTRIBUTING.md](../CONTRIBUTING.md#releasing)).
+
 ## Add your video files
 
 Place `.mp4` files in `assets/`:
