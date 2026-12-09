@@ -247,3 +247,4 @@ Not with `--auth`: the dashboard only has a subscribe-only token.
 - [Network lab (`--netem`)](network-lab.md)
 - [Relay cluster (`--cluster`)](cluster.md)
 - [Rewind (DVR) (`--dvr`)](dvr.md)
+- [Chaos scenarios (`scenario.mjs`)](scenarios.md)

@@ -43,6 +43,7 @@ Each demo is one command. Open `http://localhost:8080` after it starts.
 | UDP blocked: the WebSocket fallback | `./stream.sh bbb --dashboard --netem udp-blocked` | [network-lab.md](docs/network-lab.md#udp-blocked-the-websocket-fallback) |
 | SGAI ad breaks (needs `assets/ad.mp4`) | `./stream.sh bbb --sgai-mode --dashboard` | [modes/sgai.md](docs/modes/sgai.md) |
 | Rewind (DVR) | `./stream.sh bbb --dashboard --dvr` | [dvr.md](docs/dvr.md) |
+| Chaos scenarios with a report (50 viewers, edge failover) | `node scenario.mjs stadium` | [scenarios.md](docs/scenarios.md) |
 
 ## Features
 

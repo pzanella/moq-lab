@@ -731,6 +731,9 @@ jobs:
     needs: smoke-test-podman-build
     runs-on: ubuntu-26.04
     steps:
+      # For scenario.mjs, which runs on the host.
+      - uses: actions/checkout@v7
+
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -806,6 +809,18 @@ jobs:
           curl -sf -X POST -H 'content-type: application/json' -d '{"count": 0}' \
             http://localhost:18080/api/relay/viewers > /dev/null
           wait_relay 'r.viewers === 0 && r.subscribers === 0'
+
+          # scenario.mjs runs on the host against the dashboard API: the 30 s smoke
+          # scenario must write a report with samples and the per-step keys.
+          node scenario.mjs smoke --dashboard http://localhost:18080 --out /tmp/scenario-smoke.json
+          node -e "
+            const r = JSON.parse(require('fs').readFileSync('/tmp/scenario-smoke.json'));
+            const keys = ['at', 'until', 'action', 'samples', 'subscribers', 'egressMbps', 'ingressMbps', 'fanout'];
+            if (r.scenario !== 'smoke' || r.samples.length < 20 || r.steps.length !== 3) throw new Error('bad report: ' + JSON.stringify(r.steps));
+            for (const s of r.steps) for (const k of keys) if (!(k in s)) throw new Error('step has no ' + k);
+            if (!(r.steps[1].subscribers.max >= 5)) throw new Error('5 viewers never showed up: ' + JSON.stringify(r.steps[1]));
+          "
+          head -3 /tmp/scenario-smoke.csv
           podman rm -f ci-dashboard
 
   # stream.sh --live: no file. The container's moq-cli listens for RTMP and SRT,
