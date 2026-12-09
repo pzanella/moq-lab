@@ -69,6 +69,14 @@
 #                      docs/dvr.md.
 set -euo pipefail
 
+# Two environment variables, mainly for CI and for testing a change next to a
+# normal run (see CONTRIBUTING.md):
+#   MOQ_LAB_IMAGE=TAG    the image tag to build and run (default: moq-lab).
+#   MOQ_LAB_NO_BUILD=1   skip `podman build` and run the TAG image that is already
+#                        there (for example one loaded with `podman load`).
+IMAGE="${MOQ_LAB_IMAGE:-moq-lab}"
+NO_BUILD="${MOQ_LAB_NO_BUILD:-}"
+
 # Yellow only when stderr is an actual terminal -- keeps piped/redirected output
 # (logs, CI) free of escape codes.
 warn() {
@@ -220,7 +228,7 @@ if [ "$PERSONALIZED_ADS" = true ] && [ "$SGAI" != true ]; then
 fi
 
 if [ -n "$AUTH_KEY_FILE" ] && [ ! -f "$AUTH_KEY_FILE" ]; then
-    echo "--auth-key: $AUTH_KEY_FILE not found. Create one with: podman run --rm --entrypoint moq moq-lab auth generate --out - > $AUTH_KEY_FILE" >&2
+    echo "--auth-key: $AUTH_KEY_FILE not found. Create one with: podman run --rm --entrypoint moq $IMAGE auth generate --out - > $AUTH_KEY_FILE" >&2
     exit 1
 fi
 
@@ -340,14 +348,21 @@ if ! podman info >/dev/null 2>&1; then
     exit 1
 fi
 
-IMAGE="moq-lab"
 CONTAINER_NAME="moq-lab-$$"
 
 cleanup() { podman rm -f "$CONTAINER_NAME" 2>/dev/null || true; }
 trap cleanup EXIT
 
-echo "Building sandbox image (ffmpeg + moq)... moq/moq-relay are downloaded as prebuilt binaries, first build should only take a few seconds beyond the base image pull"
-podman build -t "$IMAGE" "$MOQ_DIR"
+if [ "$NO_BUILD" = 1 ]; then
+    if ! podman image exists "$IMAGE"; then
+        echo "MOQ_LAB_NO_BUILD=1, but there is no image '$IMAGE'. Build, pull, or load it first, or unset MOQ_LAB_NO_BUILD." >&2
+        exit 1
+    fi
+    echo "MOQ_LAB_NO_BUILD=1: using the image '$IMAGE' as it is." >&2
+else
+    echo "Building sandbox image (ffmpeg + moq)... moq/moq-relay are downloaded as prebuilt binaries, first build should only take a few seconds beyond the base image pull"
+    podman build -t "$IMAGE" "$MOQ_DIR"
+fi
 
 if [ "$ABR_LADDER" = true ]; then
     BROADCAST="$NAME.multi.hang"
@@ -442,8 +457,15 @@ if [ "$SSAI" = true ] || [ "$SGAI" = true ]; then
     CONTAINER_VOLUMES+=(-v "$AD_INPUT:/media/ad.mp4:ro")
 fi
 
+# -it only from a terminal: there Ctrl+C reaches the container through the TTY.
+# Without one (CI, a background job, a pipe), a TTY means nothing and podman
+# warns "The input device is not a TTY", so no -i/-t is passed; podman then
+# forwards SIGINT/SIGTERM to the container itself (--sig-proxy, on by default).
+TTY_ARGS=()
+[ -t 0 ] && TTY_ARGS=(-it)
+
 # Positions 9-15 of run-stream.sh are only read by the ad mode they belong to.
-podman run --name "$CONTAINER_NAME" --rm -it --init \
+podman run --name "$CONTAINER_NAME" --rm ${TTY_ARGS[@]+"${TTY_ARGS[@]}"} --init \
     ${CONTAINER_VOLUMES[@]+"${CONTAINER_VOLUMES[@]}"} ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} ${DASHBOARD_ARGS[@]+"${DASHBOARD_ARGS[@]}"} ${NETEM_ARGS[@]+"${NETEM_ARGS[@]}"} "${FORMAT_ARGS[@]}" \
     ${LIVE_ARGS[@]+"${LIVE_ARGS[@]}"} -p "$PORT:$PORT/udp" -p "$PORT:$PORT/tcp" ${CLUSTER_ARGS[@]+"${CLUSTER_ARGS[@]}"} \
     "$IMAGE" "$CONTAINER_INPUT" "$BROADCAST" "$ABR_LADDER" "$PORT" "$SSAI" "$AD_BREAK_EVERY" "$CSAI" "$AD_BREAK_LENGTH" \

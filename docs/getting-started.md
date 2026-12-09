@@ -30,9 +30,16 @@ multi-arch image (linux/amd64 and linux/arm64) on GitHub's registry:
 podman pull ghcr.io/pzanella/moq-lab:latest   # or a version: ghcr.io/pzanella/moq-lab:1.0.0
 ```
 
-`stream.sh` doesn't use it yet: it still builds its own `moq-lab` image. The
-prebuilt one is handy to run the tools in it without cloning the repo, for
-example `podman run --rm --entrypoint moq ghcr.io/pzanella/moq-lab:latest --help`.
+By default `stream.sh` still builds its own `moq-lab` image. To run the
+prebuilt one instead, with no build, set two environment variables (see
+[All flags](flags.md#environment-variables)):
+
+```bash
+MOQ_LAB_IMAGE=ghcr.io/pzanella/moq-lab:latest MOQ_LAB_NO_BUILD=1 ./stream.sh bbb
+```
+
+The prebuilt image is also handy to run the tools in it without cloning the
+repo, for example `podman run --rm --entrypoint moq ghcr.io/pzanella/moq-lab:latest --help`.
 There is no image before the first release (see
 [CONTRIBUTING.md](../CONTRIBUTING.md#releasing)).
 

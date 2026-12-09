@@ -356,6 +356,18 @@ if [ "${MOQ_LAB_LIVE:-}" = true ]; then
     exit 1
 fi
 
+# Usage: run_until_signal COMMAND... Runs COMMAND in the background and waits
+# for it. Why not in the foreground: bash runs an INT/TERM trap only after the
+# foreground command ends. Without a TTY (stream.sh in CI or in the background),
+# SIGINT reaches only this script (podman-init forwards it to its one child),
+# not ffmpeg or moq, so the stream would never stop. `wait` returns as soon as
+# a signal arrives, so the trap runs at once; when this script exits, the
+# container ends and takes the rest with it.
+run_until_signal() {
+    "$@" &
+    wait "$!"
+}
+
 # CSAI (client-side ad insertion signaling) publishes an extra SCTE-35 track
 # alongside the same continuous content stream -- no ad video is interleaved,
 # the client decides what to do with the Break Start/End cues. This is a
@@ -392,12 +404,16 @@ if [ "$CSAI" = true ]; then
         CSAI_FFMPEG_ARGS=("${COPY_ARGS[@]}")
     fi
 
-    ffmpeg -hide_banner "${FFMPEG_SOURCE_ARGS[@]}" -re "${SOURCE_OPTS[@]}" -i "$INPUT" \
-        "${CSAI_FFMPEG_ARGS[@]}" \
-        -f mpegts - |
-        node /usr/local/bin/csai/ts-injector.mjs "$AD_BREAK_EVERY" "$AD_BREAK_LENGTH" \
-            "$BLACKOUT_AT" "$BLACKOUT_LENGTH" "$BLACKOUT_ALT_UPID" |
-        moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import ts
+    # In the background plus `wait`: see run_until_signal above.
+    {
+        ffmpeg -hide_banner "${FFMPEG_SOURCE_ARGS[@]}" -re "${SOURCE_OPTS[@]}" -i "$INPUT" \
+            "${CSAI_FFMPEG_ARGS[@]}" \
+            -f mpegts - |
+            node /usr/local/bin/csai/ts-injector.mjs "$AD_BREAK_EVERY" "$AD_BREAK_LENGTH" \
+                "$BLACKOUT_AT" "$BLACKOUT_LENGTH" "$BLACKOUT_ALT_UPID" |
+            moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import ts
+    } &
+    wait "$!"
 
     echo "Source ended." >&2
     exit 0
@@ -612,16 +628,20 @@ if [ "$SSAI" = true ]; then
         )
     fi
 
-    while true; do
-        ffmpeg -hide_banner -v quiet \
-            "${INPUT_ARGS[@]}" \
-            -filter_complex_script "$FC_SCRIPT" \
-            "${ENCODE_ARGS[@]}" \
-            -f mp4 -movflags cmaf+separate_moof+delay_moov+skip_trailer -frag_duration 1000 - |
-            node /usr/local/bin/ssai/impression-tracker.mjs "$AD_BREAK_EVERY" "$AD_BREAK_LENGTH" |
-            moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import fmp4 || true
-        echo "SSAI: pass complete, restarting..." >&2
-    done
+    # In the background plus `wait`: see run_until_signal above.
+    ssai_loop() {
+        while true; do
+            ffmpeg -hide_banner -v quiet \
+                "${INPUT_ARGS[@]}" \
+                -filter_complex_script "$FC_SCRIPT" \
+                "${ENCODE_ARGS[@]}" \
+                -f mp4 -movflags cmaf+separate_moof+delay_moov+skip_trailer -frag_duration 1000 - |
+                node /usr/local/bin/ssai/impression-tracker.mjs "$AD_BREAK_EVERY" "$AD_BREAK_LENGTH" |
+                moq --connect "$RELAY_URL" --broadcast "$BROADCAST" import fmp4 || true
+            echo "SSAI: pass complete, restarting..." >&2
+        done
+    }
+    run_until_signal ssai_loop
 elif [ "$SGAI" = true ]; then
     # SGAI mode: content and ad are two fully independent MoQ broadcasts (no
     # splicing). sgai/ad-decisioning-publisher.mjs, started here in the
@@ -660,9 +680,9 @@ elif [ "$SGAI" = true ]; then
     SGAI_PID=$!
 
     echo "SGAI: publishing content ('$BROADCAST'); ad ('$AD_BROADCAST') is published on-demand per ad break, signaling on '$EVENTS_BROADCAST'." >&2
-    publish_content "$BROADCAST"
+    run_until_signal publish_content "$BROADCAST"
 else
-    publish_content "$BROADCAST"
+    run_until_signal publish_content "$BROADCAST"
 fi
 # Only reachable with --source: a local file loops forever.
 echo "Source ended." >&2

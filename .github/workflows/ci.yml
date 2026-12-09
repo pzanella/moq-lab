@@ -1524,3 +1524,43 @@ jobs:
             --subscriber-log /tmp/sgai-subscriber.log --stop-ms "$STOP_MS" || fail=1
           podman rm -f ci-sgai
           exit "$fail"
+
+  # The jobs above call `podman run` with run-stream.sh's positional arguments.
+  # This one runs the real ./stream.sh, the way a user does, in the background
+  # (no TTY): it checks the main endpoint of each mode, then stops the script
+  # with SIGINT (Ctrl+C) and checks that it exits cleanly and leaves no
+  # container behind. See test/stream-sh-smoke.sh. MOQ_LAB_NO_BUILD reuses the
+  # image from smoke-test-podman-build instead of building it again.
+  smoke-test-stream-sh:
+    needs: smoke-test-podman-build
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [dashboard, cluster, compare-hls, dvr, live, sgai]
+    name: smoke-test-stream-sh (${{ matrix.case }})
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-image
+          path: /tmp
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: moq-lab-assets
+          path: assets
+
+      - name: Load the sandbox image
+        run: gunzip -c /tmp/moq-lab-image.tar.gz | podman load
+
+      - name: Run ./stream.sh and stop it with SIGINT
+        env:
+          MOQ_LAB_IMAGE: moq-lab
+          MOQ_LAB_NO_BUILD: "1"
+        run: test/stream-sh-smoke.sh "${{ matrix.case }}"
