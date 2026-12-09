@@ -27,6 +27,25 @@
 | `--format F` | `cmaf` | Container of the media tracks: `cmaf` or `legacy`. `loc` is refused (moq-cli 0.14.20 can't publish it). Base stream only, not with `--live` (see [Media formats](media-formats.md)) |
 | `--dvr [SECONDS]` | off (`60` when given alone) | Keep SECONDS of past groups in the relay; the dashboard player can go back with "◀ 10 s" (see [Rewind (DVR)](dvr.md)). Base stream only |
 
+## Environment variables
+
+`stream.sh` also reads two environment variables. A normal run needs neither.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `MOQ_LAB_IMAGE` | `moq-lab` | The image tag to build and run. Use your own tag to test a change next to a normal run (see CONTRIBUTING.md) |
+| `MOQ_LAB_NO_BUILD` | unset | `1`: skip `podman build` and run the `MOQ_LAB_IMAGE` image as it is, for example one loaded with `podman load` in CI |
+
+```bash
+MOQ_LAB_IMAGE=moq-lab-dev ./stream.sh --port 14443
+MOQ_LAB_IMAGE=moq-lab-dev MOQ_LAB_NO_BUILD=1 ./stream.sh --port 14443
+```
+
+From a terminal, `stream.sh` runs the container with `-it`, so `Ctrl+C` stops
+it. Without a terminal (CI, a background job, a pipe) it leaves `-it` out, and
+podman passes `SIGINT`/`SIGTERM` on to the container: `kill -INT` stops it the
+same way.
+
 ## npm/pnpm shortcut
 
 ```bash

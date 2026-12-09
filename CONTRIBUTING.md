@@ -125,7 +125,9 @@ that the stream looks right. Before opening a PR:
 2. For `ssai`/`csai`/`sgai` changes, check the relevant log lines (impression
    tracker events, SCTE-35 cues, or Event Timeline records) match what you'd
    expect from your change.
-3. Run the same checks CI runs, locally:
+3. If you changed `stream.sh` or `run-stream.sh`, run the real script end to
+   end, as CI's `smoke-test-stream-sh` job does (see below).
+4. Run the same checks CI runs, locally:
 
    ```bash
    shellcheck stream.sh run-stream.sh
@@ -133,6 +135,45 @@ that the stream looks right. Before opening a PR:
    find . -name node_modules -prune -o -name '*.mjs' -print | xargs -n1 node --check
    pnpm lint
    ```
+
+### Test `stream.sh` end to end
+
+`test/stream-sh-smoke.sh CASE` runs the real `./stream.sh` in the background,
+checks the main endpoint of one mode, then stops it with `SIGINT` (what
+`Ctrl+C` sends) and checks that it exits cleanly and leaves no container
+behind. CASE is `dashboard`, `cluster`, `compare-hls`, `dvr`, `live`, or
+`sgai`. CI runs every case in the `smoke-test-stream-sh` job.
+
+It needs `assets/ci-test.mp4` (and `assets/ad.mp4` for `sgai`). A short
+synthetic clip is enough, made the same way CI makes it (never commit media):
+
+```bash
+ffmpeg -f lavfi -i "testsrc=size=320x240:rate=15:duration=6" \
+  -f lavfi -i "sine=frequency=1000:duration=6" \
+  -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -shortest assets/ci-test.mp4
+cp assets/ci-test.mp4 assets/ad.mp4
+```
+
+So that a test run does not clash with a normal `./stream.sh` on your machine,
+give it its own image tag and its own ports:
+
+- `MOQ_LAB_IMAGE=moq-lab-e2e`: build and run your own tag, not `moq-lab`.
+  Add `MOQ_LAB_NO_BUILD=1` to reuse it without a new build.
+- The test uses port 14443 for the relay (14444 and 14445 for the cluster
+  edges), 18090 for the dashboard, 11935 for RTMP and 19090 for SRT. Change them
+  with `SMOKE_PORT`, `SMOKE_DASHBOARD_PORT`, `SMOKE_RTMP_PORT`, and
+  `SMOKE_SRT_PORT`.
+
+```bash
+podman build -t moq-lab-e2e .
+for c in dashboard cluster compare-hls dvr live sgai; do
+  MOQ_LAB_IMAGE=moq-lab-e2e MOQ_LAB_NO_BUILD=1 test/stream-sh-smoke.sh "$c"
+done
+podman rmi moq-lab-e2e   # when you are done
+```
+
+The `live` case pushes a test pattern over RTMP with your `ffmpeg`, or with
+the image's own `ffmpeg` (`--network host`, Linux only) if you have none.
 
 ### Lint and type check
 

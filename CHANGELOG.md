@@ -31,6 +31,16 @@ any breaking changes worth flagging for the next person to bump.
   after an edge stop. It refuses a scenario the stream can't run (no
   `--cluster`, no `--netem`). CI runs `smoke` in the dashboard job. See
   docs/scenarios.md.
+- `stream.sh` reads two environment variables: `MOQ_LAB_IMAGE` sets the image
+  tag (default `moq-lab`), and `MOQ_LAB_NO_BUILD=1` runs that image without
+  `podman build`. `-it` is only passed from a terminal (without one, podman
+  only warned "The input device is not a TTY"). See docs/flags.md, "Environment variables".
+- CI job `smoke-test-stream-sh`: runs the real `./stream.sh` (not `podman run`
+  with positional arguments) for `--dashboard`, `--cluster`, `--compare-hls`,
+  `--dvr`, `--live` (an ffmpeg RTMP push) and `--sgai-mode`, checks the main
+  endpoint of each, then stops it with `SIGINT` and checks for a clean exit.
+  The same checks run locally with `test/stream-sh-smoke.sh`. See
+  CONTRIBUTING.md, "Test `stream.sh` end to end".
 - `pnpm lint`: Biome in lint mode only (no formatting) on all JS and JSX,
   and `tsc --checkJs` (no TypeScript files, no build step) on `lib/`,
   `dashboard/server/`, `sgai/`, `ssai/` and `csai/`. CI's `lint` job runs it.
@@ -387,6 +397,13 @@ any breaking changes worth flagging for the next person to bump.
   against real binaries after the bump.
 
 ### Fixed
+- `SIGINT`/`SIGTERM` without a terminal (`kill -INT`, `podman stop`) did not
+  stop the base, SSAI, CSAI, or SGAI pipeline. podman-init passes the signal
+  only to run-stream.sh, and bash runs its trap only after the foreground
+  ffmpeg pipeline ends, which never happens with a looped file. `podman stop`
+  waited its full timeout and then killed the container. run-stream.sh now
+  runs the pipeline in the background and `wait`s for it, so the trap runs at
+  once. `Ctrl+C` from a terminal worked before and still does.
 - Dashboard, `--cluster`: when the page moved to another edge, the new
   stream monitor had no host/container clock offset, so the latency was off
   by that offset for up to 30 s, until the next clock sync. The page now
