@@ -530,6 +530,11 @@ jobs:
               echo "the live group never reached 10 (got $live)"; podman logs ci-dvr; exit 1
             fi
             old=$((live - 8))
+            # 8 groups is 16-42 s of media, depending on the clip's GOP, and the
+            # relay keeps an unread group for 30 s by default. Wait 20 s more, so
+            # the group is surely past 30 s without --dvr, and still well under
+            # the 120 s that --dvr keeps.
+            sleep 20
             got=$(status "$old")
             echo "--dvr '${dvr}': live group $live, group $old: HTTP $got (expected $expected)"
             if [ "$got" != "$expected" ]; then podman logs ci-dvr | tail -40; exit 1; fi

@@ -397,6 +397,9 @@ any breaking changes worth flagging for the next person to bump.
   against real binaries after the bump.
 
 ### Fixed
+- CI's DVR check could fail at random: the "old" group was sometimes younger
+  than the relay's 30 s cache, so it was still there without `--dvr`. The
+  check now waits 20 s more before it asks for the group.
 - CI's network lab check no longer assumes the container's interface is
   called `eth0`. Newer Podman (pasta) can copy the host's name, for example
   `enp39s0`. The check now reads the default-route interface, like
