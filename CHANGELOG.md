@@ -23,6 +23,14 @@ any breaking changes worth flagging for the next person to bump.
   default) and PRs that change the workflow only build, and push nothing. No
   release is cut yet. See CONTRIBUTING.md, "Releasing", and
   docs/getting-started.md for how to pull the image.
+- `scenario.mjs`: repeatable chaos scenarios against a running
+  `--dashboard` stream (`smoke`, `stadium`, `edge-failover`, `bad-network`).
+  It runs timed steps (viewers, netem profiles, edge stop and start), reads
+  `/api/relay` every second, and writes a JSON report and a CSV: per-step
+  min/avg/max subscribers, egress, ingress, fan-out, and the recovery time
+  after an edge stop. It refuses a scenario the stream can't run (no
+  `--cluster`, no `--netem`). CI runs `smoke` in the dashboard job. See
+  docs/scenarios.md.
 - `pnpm lint`: Biome in lint mode only (no formatting) on all JS and JSX,
   and `tsc --checkJs` (no TypeScript files, no build step) on `lib/`,
   `dashboard/server/`, `sgai/`, `ssai/` and `csai/`. CI's `lint` job runs it.

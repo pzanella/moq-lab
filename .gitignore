@@ -1,3 +1,6 @@
 node_modules/
 .DS_Store
 dashboard/dist/
+# scenario.mjs reports
+scenario-*.json
+scenario-*.csv
