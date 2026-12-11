@@ -35,7 +35,7 @@
   "devDependencies": {
     "@astronautlabs/scte35": "0.1.1",
     "@biomejs/biome": "2.6.10",
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.11",
     "reflect-metadata": "^0.2.2",
     "typescript": "^7.0.2"
   }
