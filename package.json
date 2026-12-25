@@ -26,7 +26,7 @@
   "dependencies": {
     "@moq/msf": "0.3.1",
     "@moq/net": "0.4.8",
-    "ws": "^8.23.1",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "engines": {
@@ -34,9 +34,9 @@
   },
   "devDependencies": {
     "@astronautlabs/scte35": "0.1.1",
-    "@biomejs/biome": "2.6.10",
-    "@types/node": "^24.19.4",
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "^26.6.12",
     "reflect-metadata": "^0.2.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
